@@ -42,7 +42,8 @@ class EvaluationEngine:
         question: Optional[str] = None,
         reference_answer: Optional[str] = None,
         duplicate_score: float = 0.0,
-        duplicate_type: str = "ORIGINAL"
+        duplicate_type: str = "ORIGINAL",
+        reference_approved: bool = False,
     ) -> Dict[str, Any]:
         """
         Full end-to-end evaluation pipeline with PS2 Reliability Gate check.
@@ -61,7 +62,7 @@ class EvaluationEngine:
         sentence_texts = [s["text"] for s in sentences_struct]
 
         # Rule 4: If status == UNRELIABLE -> DO NOT generate normal score. Mark as REFERENCE_REVIEW_REQUIRED
-        if rel_res["status"] == "UNRELIABLE":
+        if rel_res["status"] == "UNRELIABLE" and not reference_approved:
             max_score = sum(float(crit.get("max_marks", 1.0)) for crit in rubric_criteria)
             unreliable_criteria = []
             for crit in rubric_criteria:
@@ -158,6 +159,14 @@ class EvaluationEngine:
         # Precompute student sentence embeddings ONCE for all criteria (Singleton reuse)
         sentence_embs = self.similarity_engine.encode_sentences(sentence_texts)
 
+        # Precompute approved reference answer sentence embeddings ONCE if provided
+        ref_sentences = []
+        ref_embs = None
+        if reference_answer and reference_answer.strip():
+            ref_sentences = [s["text"] for s in TextProcessor.segment_sentences(reference_answer)]
+            if ref_sentences:
+                ref_embs = self.similarity_engine.encode_sentences(ref_sentences)
+
         for crit in rubric_criteria:
             crit_id = str(crit.get("id", ""))
             crit_desc = str(crit.get("description", ""))
@@ -168,8 +177,16 @@ class EvaluationEngine:
 
             total_max += crit_max
 
+            # Build criterion target enriched with the most relevant approved reference sentence
+            criterion_target = crit_desc
+            if ref_embs is not None and ref_sentences:
+                ref_sims = self.similarity_engine.compute_similarity_with_embs(crit_desc, ref_embs)
+                best_ref_idx = max(range(len(ref_sims)), key=lambda i: ref_sims[i])
+                if ref_sims[best_ref_idx] >= 0.30:
+                    criterion_target = f"{crit_desc}. {ref_sentences[best_ref_idx]}"
+
             # 2. Semantic Similarity using precomputed embeddings
-            sim_scores = self.similarity_engine.compute_similarity_with_embs(crit_desc, sentence_embs)
+            sim_scores = self.similarity_engine.compute_similarity_with_embs(criterion_target, sentence_embs)
 
             # 3. Lexical coverage analysis
             lex_score, present_kws, missing_kws = LexicalEngine.evaluate_keywords(
@@ -177,22 +194,21 @@ class EvaluationEngine:
             )
 
             # 4. Batch NLI analysis for all candidate sentences
-            nli_results = self.nli_engine.evaluate_sentences(hypothesis=crit_desc, premises=sentence_texts)
+            nli_results = self.nli_engine.evaluate_sentences(hypothesis=criterion_target, premises=sentence_texts)
 
             best_candidate_idx = -1
             best_combined_val = -1.0
             best_nli_res = {"entailment": 0.0, "contradiction": 0.0, "neutral": 1.0}
+            candidate_scores = []
 
             for idx, s_text in enumerate(sentence_texts):
                 sim_val = sim_scores[idx] if idx < len(sim_scores) else 0.0
                 nli_res = nli_results[idx] if idx < len(nli_results) else {"entailment": 0.0, "contradiction": 0.0, "neutral": 1.0}
 
-                # Evaluate sentence relevance with high weight on NLI entailment and semantic similarity
-                # Exclude sentences with high contradiction probability unless no better alternative exists
                 contra = nli_res["contradiction"]
                 entail = nli_res["entailment"]
-
                 selection_val = 0.5 * entail + 0.5 * sim_val - (0.8 * contra if contra > 0.5 else 0.0)
+                candidate_scores.append((idx, selection_val, sim_val, nli_res))
 
                 if selection_val > best_combined_val:
                     best_combined_val = selection_val
@@ -209,6 +225,25 @@ class EvaluationEngine:
             contra_prob = best_nli_res["contradiction"]
             entail_prob = best_nli_res["entailment"]
 
+            # Collect all relevant supporting sentences for this criterion (not just 1)
+            supporting_sentences = []
+            if best_candidate_idx >= 0 and best_combined_val >= 0.25:
+                threshold = max(0.28, best_combined_val - 0.18)
+                relevant = [
+                    (idx, sel, sim_v, nli_r)
+                    for idx, sel, sim_v, nli_r in candidate_scores
+                    if sel >= threshold and nli_r["contradiction"] <= 0.5
+                ]
+                relevant.sort(key=lambda x: x[1], reverse=True)
+                relevant = sorted(relevant[:4], key=lambda x: x[0])
+                for idx, sel, sim_v, nli_r in relevant:
+                    supporting_sentences.append({
+                        "sentence_id": sentences_struct[idx]["sentence_id"],
+                        "text": sentences_struct[idx]["text"],
+                        "similarity": round(sim_v, 4),
+                        "entailment": round(nli_r["entailment"], 4),
+                        "contradiction": round(nli_r["contradiction"], 4),
+                    })
 
             # 4. Scoring Engine
             scoring_res = ScoringEngine.evaluate_criterion(
@@ -232,16 +267,31 @@ class EvaluationEngine:
                 sentence_text=best_sentence["text"] if best_sentence else ""
             )
             if keyword_stuffing:
-                # If keyword stuffing is genuinely detected (unnatural term list with poor coherence/semantics), cap awarded marks
                 awarded = min(awarded, round(0.25 * crit_max * 2.0) / 2.0)
                 if status == "ENTAILED":
                     status = "PARTIAL"
 
-            # 6. Evidence Structuring
-            if best_sentence is not None:
+            # 6. Evidence Structuring (multi-sentence when available)
+            if supporting_sentences:
+                combined_text = " ".join(
+                    f"[S{s['sentence_id']}] {s['text']}" for s in supporting_sentences
+                )
+                evidence_obj = {
+                    "sentence_id": supporting_sentences[0]["sentence_id"],
+                    "sentence_ids": [s["sentence_id"] for s in supporting_sentences],
+                    "text": combined_text,
+                    "supporting_sentences": supporting_sentences,
+                    "similarity": round(best_sim, 4),
+                    "entailment": round(entail_prob, 4),
+                    "contradiction": round(contra_prob, 4),
+                    "status": status.lower()
+                }
+            elif best_sentence is not None:
                 evidence_obj = {
                     "sentence_id": best_sentence["sentence_id"],
+                    "sentence_ids": [best_sentence["sentence_id"]],
                     "text": best_sentence["text"],
+                    "supporting_sentences": [],
                     "similarity": round(best_sim, 4),
                     "entailment": round(entail_prob, 4),
                     "contradiction": round(contra_prob, 4),

@@ -79,7 +79,7 @@ export const EvaluationResult: React.FC<EvaluationResultProps> = ({
   return (
     <div className="space-y-6 animate-fadeIn pb-12 font-sans">
       
-      {data.source_provenance && data.source_provenance.length > 0 && (
+      {!isStudentView && data.source_provenance && data.source_provenance.length > 0 && (
         <section className="mx-4 mt-4 rounded-3xl border border-[#b8ddd6] bg-[#e9f7f2] p-5 md:mx-8 md:p-7" aria-label="Evidence to mark trace">
           <p className="text-xs font-bold uppercase tracking-[.18em] text-[#087d82]">EvalUI evidence trace</p>
           <h2 className="mt-2 font-display text-xl font-bold text-[#10283d]">How your answer connects to the approved source</h2>

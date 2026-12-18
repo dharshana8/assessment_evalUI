@@ -309,6 +309,13 @@ async def preview_ocr(
         raise HTTPException(status_code=400, detail="Filename is required")
 
     file_bytes = await read_upload(file)
+    import hashlib
+    sha256 = hashlib.sha256(file_bytes).hexdigest()[:16]
+    from app.core.logging_config import logger
+    logger.info(
+        f"OCR preview request: filename={file.filename!r}, size={len(file_bytes)}, "
+        f"sha256={sha256}, handwritten={handwritten}"
+    )
     try:
         res = IngestionService.ingest(
             filename=file.filename,
@@ -335,7 +342,14 @@ def list_submissions(
     if current_user.role == "STUDENT":
         query = query.filter(Submission.student_id == current_user.id)
     elif current_user.role in ("STAFF", "INSTRUCTOR"):
-        query = query.join(Assignment).filter(Assignment.created_by == current_user.id)
+        from sqlalchemy import or_
+        query = query.join(Assignment).filter(
+            or_(
+                Assignment.created_by == current_user.id,
+                Assignment.created_by == current_user.email,
+                Assignment.created_by.is_(None),
+            )
+        )
 
     if assignment_id:
         query = query.filter(Submission.assignment_id == assignment_id)

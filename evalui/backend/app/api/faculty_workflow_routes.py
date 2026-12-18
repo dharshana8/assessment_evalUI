@@ -1,3 +1,4 @@
+from app.models.db_models import Submission, Evaluation, CriterionEvaluation, TeacherOverride
 import json
 from datetime import datetime
 from typing import List, Optional
@@ -27,11 +28,18 @@ _ps2_service = PS2VerificationService()
 FACULTY_ADMIN_ROLES = ("PLATFORM_ADMIN", "ORG_ADMIN", "STAFF", "INSTRUCTOR")
 
 
+class RubricCriterionInput(BaseModel):
+    description: str = Field(..., min_length=1)
+    max_marks: float = Field(..., gt=0)
+    keywords: List[str] = Field(default_factory=list)
+
+
 class QuestionCreateInput(BaseModel):
     question_text: str = Field(..., min_length=1)
     reference_answer: str = Field(..., min_length=1)
     max_marks: float = Field(..., gt=0)
     topic: Optional[str] = None
+    rubric_criteria: Optional[List[RubricCriterionInput]] = None
 
 
 class FacultyAssessmentCreate(BaseModel):
@@ -151,15 +159,25 @@ def create_faculty_assessment(
         db.add(aq)
         db.flush()
 
-        # Create corresponding PS6 RubricCriterion so PS6 evaluation works seamlessly
-        rc = RubricCriterion(
-            assignment_id=assignment.id,
-            description=q.question_text.strip(),
-            max_marks=q.max_marks,
-            keywords=json.dumps([]),
-            order=idx,
-        )
-        db.add(rc)
+        if q.rubric_criteria:
+            for r_idx, r_item in enumerate(q.rubric_criteria):
+                rc = RubricCriterion(
+                    assignment_id=assignment.id,
+                    description=r_item.description.strip(),
+                    max_marks=r_item.max_marks,
+                    keywords=json.dumps(r_item.keywords or []),
+                    order=idx * 100 + r_idx,
+                )
+                db.add(rc)
+        else:
+            rc = RubricCriterion(
+                assignment_id=assignment.id,
+                description=q.question_text.strip(),
+                max_marks=q.max_marks,
+                keywords=json.dumps([]),
+                order=idx,
+            )
+            db.add(rc)
         created_questions.append(
             {
                 "id": aq.id,
@@ -339,6 +357,50 @@ def edit_question_reference_answer(
     }
 
 
+@router.put("/assessments/{assignment_id}/rubric")
+def update_assessment_rubric(
+    assignment_id: str,
+    criteria: List[RubricCriterionInput],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(*FACULTY_ADMIN_ROLES)),
+):
+    """Edit or split rubric criteria for an existing assessment without deleting submissions."""
+    assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
+    if not assignment:
+        raise HTTPException(status_code=404, detail="Assessment not found")
+    if not criteria:
+        raise HTTPException(status_code=400, detail="At least one rubric criterion is required")
+
+    total_crit_marks = round(sum(float(c.max_marks) for c in criteria), 4)
+    if abs(total_crit_marks - float(assignment.max_marks)) > 0.01:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Criterion marks ({total_crit_marks}) must equal assessment max_marks ({assignment.max_marks})",
+        )
+
+    # Replace only RubricCriterion rows for this assignment; preserve Assignment, Questions, and Submissions
+    db.query(RubricCriterion).filter(RubricCriterion.assignment_id == assignment.id).delete()
+    created = []
+    for idx, c in enumerate(criteria):
+        rc = RubricCriterion(
+            assignment_id=assignment.id,
+            description=c.description,
+            max_marks=float(c.max_marks),
+            keywords=json.dumps([]),
+            order=idx,
+        )
+        db.add(rc)
+        created.append(rc)
+    db.commit()
+    return {
+        "assignment_id": assignment.id,
+        "rubric_criteria": [
+            {"id": c.id, "description": c.description, "max_marks": c.max_marks, "order": c.order}
+            for c in created
+        ],
+    }
+
+
 @router.post("/questions/{question_id}/review")
 def review_question(
     question_id: str,
@@ -414,6 +476,38 @@ def publish_assessment(
     assignment.is_published = True
     db.commit()
     return {"id": assignment.id, "is_published": True}
+
+
+@router.delete("/assessments/{assignment_id}")
+def delete_faculty_assessment(
+    assignment_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(*FACULTY_ADMIN_ROLES)),
+):
+    assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
+    if not assignment:
+        raise HTTPException(status_code=404, detail="Assessment not found.")
+    _check_assignment_owner(assignment, current_user)
+
+    q_ids = [q.id for q in db.query(AssessmentQuestion.id).filter(AssessmentQuestion.assignment_id == assignment_id).all()]
+    sub_ids = [s.id for s in db.query(Submission.id).filter(Submission.assignment_id == assignment_id).all()]
+    eval_ids = [e.id for e in db.query(Evaluation.id).filter(Evaluation.submission_id.in_(sub_ids)).all()] if sub_ids else []
+    ce_ids = [c.id for c in db.query(CriterionEvaluation.id).filter(CriterionEvaluation.evaluation_id.in_(eval_ids)).all()] if eval_ids else []
+
+    if q_ids:
+        db.query(VerificationHistory).filter(VerificationHistory.question_id.in_(q_ids)).delete(synchronize_session=False)
+        db.query(AssessmentQuestion).filter(AssessmentQuestion.id.in_(q_ids)).delete(synchronize_session=False)
+    if ce_ids:
+        db.query(TeacherOverride).filter(TeacherOverride.criterion_evaluation_id.in_(ce_ids)).delete(synchronize_session=False)
+        db.query(CriterionEvaluation).filter(CriterionEvaluation.id.in_(ce_ids)).delete(synchronize_session=False)
+    if eval_ids:
+        db.query(Evaluation).filter(Evaluation.id.in_(eval_ids)).delete(synchronize_session=False)
+    if sub_ids:
+        db.query(Submission).filter(Submission.id.in_(sub_ids)).delete(synchronize_session=False)
+    db.query(RubricCriterion).filter(RubricCriterion.assignment_id == assignment_id).delete(synchronize_session=False)
+    db.query(Assignment).filter(Assignment.id == assignment_id).delete(synchronize_session=False)
+    db.commit()
+    return {"status": "ok", "deleted_id": assignment_id}
 
 
 @router.get("/verification-history")

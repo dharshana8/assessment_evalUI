@@ -111,6 +111,12 @@ export const api = {
     return res.data;
   },
 
+  getLearningGapAnalytics: async (assignmentId?: string) => {
+    const params = assignmentId ? { assignment_id: assignmentId } : {};
+    const res = await axios.get(`${API_BASE}/evaluations/learning-gaps`, { params });
+    return res.data;
+  },
+
   getLeaderboard: async (assignmentId?: string) => {
     const params: any = {};
     if (assignmentId) params.assignment_id = assignmentId;
@@ -301,6 +307,19 @@ export const api = {
 
   publishFacultyAssessment: async (assignmentId: string) => {
     const res = await axios.post(`${API_BASE}/faculty/assessments/${assignmentId}/publish`);
+    return res.data;
+  },
+
+  deleteFacultyAssessment: async (assignmentId: string) => {
+    const res = await axios.delete(`${API_BASE}/faculty/assessments/${assignmentId}`);
+    return res.data;
+  },
+
+  updateAssessmentRubric: async (
+    assignmentId: string,
+    criteria: { description: string; max_marks: number }[]
+  ) => {
+    const res = await axios.put(`${API_BASE}/faculty/assessments/${assignmentId}/rubric`, criteria);
     return res.data;
   },
 

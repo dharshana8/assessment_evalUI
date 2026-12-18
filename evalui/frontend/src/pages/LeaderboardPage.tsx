@@ -1,8 +1,37 @@
 import React, { useEffect, useState } from 'react';
-import { Trophy, Medal, Award, Filter, RefreshCw, UserCheck } from 'lucide-react';
+import { Trophy, Medal, Award, Filter, RefreshCw, UserCheck, BarChart3, AlertTriangle, BookOpen } from 'lucide-react';
 import { api } from '../services/api';
 import { User } from '../types/auth';
 import { Assignment } from '../types/evaluation';
+
+interface LearningGapData {
+  total_students_evaluated: number;
+  criterion_gaps: {
+    criterion_id: string;
+    description: string;
+    topic: string;
+    max_marks: number;
+    avg_awarded: number;
+    students_evaluated: number;
+    struggle_count: number;
+    struggle_percentage: number;
+    contradiction_count: number;
+  }[];
+  misconception_groups: {
+    label: string;
+    topic: string;
+    student_count: number;
+    percentage: number;
+    sample_evidence: string;
+    contradiction_rate: number;
+  }[];
+  topic_heatmap: {
+    topic: string;
+    avg_percentage: number;
+    students_struggling: number;
+  }[];
+  suggested_revision_topics: string[];
+}
 
 interface LeaderboardEntry {
   rank: number;
@@ -24,9 +53,14 @@ interface LeaderboardPageProps {
 }
 
 export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({ currentUser, assignments }) => {
+  const isFaculty = ['TUTOR', 'ADMIN', 'STAFF', 'INSTRUCTOR', 'ORG_ADMIN', 'PLATFORM_ADMIN'].includes(currentUser.role);
+  const [activeTab, setActiveTab] = useState<'leaderboard' | 'analytics'>('leaderboard');
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
+  const [gapData, setGapData] = useState<LearningGapData | null>(null);
+  const [gapLoading, setGapLoading] = useState<boolean>(false);
+  const [gapError, setGapError] = useState<string | null>(null);
 
   const fetchLeaderboard = async (assignmentId?: string) => {
     setLoading(true);
@@ -44,6 +78,18 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({ currentUser, a
   useEffect(() => {
     fetchLeaderboard(selectedAssignmentId);
   }, [selectedAssignmentId]);
+
+  useEffect(() => {
+    if (!isFaculty || activeTab !== 'analytics') return;
+    let cancelled = false;
+    setGapLoading(true);
+    setGapError(null);
+    api.getLearningGapAnalytics(selectedAssignmentId || undefined)
+      .then((data) => { if (!cancelled) setGapData(data); })
+      .catch((err) => { if (!cancelled) setGapError(err?.response?.data?.detail || 'Failed to load learning gap analytics.'); })
+      .finally(() => { if (!cancelled) setGapLoading(false); });
+    return () => { cancelled = true; };
+  }, [isFaculty, activeTab, selectedAssignmentId]);
 
   const topThree = entries.slice(0, 3);
   const myEntry = entries.find((e) => e.student_id === currentUser.id);
@@ -92,6 +138,151 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({ currentUser, a
         </div>
       </div>
 
+      {/* Faculty-only Tab Switcher */}
+      {isFaculty && (
+        <div className="flex items-center space-x-2 bg-white p-1.5 rounded-2xl border border-forest-200 shadow-sm w-fit">
+          <button
+            onClick={() => setActiveTab('leaderboard')}
+            className={`flex items-center space-x-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+              activeTab === 'leaderboard'
+                ? 'bg-forest-900 text-white shadow'
+                : 'text-forest-700 hover:bg-forest-50'
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            <span>Student Leaderboard</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('analytics')}
+            className={`flex items-center space-x-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+              activeTab === 'analytics'
+                ? 'bg-forest-900 text-white shadow'
+                : 'text-forest-700 hover:bg-forest-50'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>Learning Gap Analytics</span>
+          </button>
+        </div>
+      )}
+
+      {/* Faculty-only Learning Gap Analytics */}
+      {isFaculty && activeTab === 'analytics' && (
+        <div className="space-y-6">
+          {gapLoading && (
+            <div className="bg-white rounded-2xl p-8 text-center text-sm text-forest-700 border border-forest-200">
+              Loading learning gap analytics...
+            </div>
+          )}
+          {gapError && (
+            <div className="bg-red-50 border border-red-200 text-red-700 rounded-2xl p-4 text-sm">
+              {gapError}
+            </div>
+          )}
+          {!gapLoading && !gapError && gapData && gapData.total_students_evaluated === 0 && (
+            <div className="bg-white rounded-2xl p-8 text-center text-sm text-forest-600 border border-forest-200">
+              No evaluated submissions available yet for Learning Gap Analytics.
+            </div>
+          )}
+          {!gapLoading && !gapError && gapData && gapData.total_students_evaluated > 0 && (
+            <>
+              {/* Summary Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div className="bg-white rounded-2xl p-5 border border-forest-200 shadow-sm">
+                  <div className="text-xs text-forest-500 font-medium">Students Evaluated</div>
+                  <div className="text-2xl font-display font-bold text-forest-950 mt-1">{gapData.total_students_evaluated}</div>
+                </div>
+                <div className="bg-white rounded-2xl p-5 border border-forest-200 shadow-sm">
+                  <div className="text-xs text-forest-500 font-medium">Criteria Analyzed</div>
+                  <div className="text-2xl font-display font-bold text-forest-950 mt-1">{gapData.criterion_gaps.length}</div>
+                </div>
+                <div className="bg-white rounded-2xl p-5 border border-forest-200 shadow-sm">
+                  <div className="text-xs text-forest-500 font-medium">Misconception Groups</div>
+                  <div className="text-2xl font-display font-bold text-amber-700 mt-1">{gapData.misconception_groups.length}</div>
+                </div>
+                <div className="bg-white rounded-2xl p-5 border border-forest-200 shadow-sm">
+                  <div className="text-xs text-forest-500 font-medium">Topics Needing Revision</div>
+                  <div className="text-2xl font-display font-bold text-rose-700 mt-1">{gapData.suggested_revision_topics.length}</div>
+                </div>
+              </div>
+
+              {/* Struggling Criteria Horizontal Bars */}
+              <div className="bg-white rounded-2xl p-6 border border-forest-200 shadow-sm space-y-4">
+                <h2 className="text-base font-display font-bold text-forest-950 flex items-center space-x-2">
+                  <BarChart3 className="w-4 h-4 text-forest-700" />
+                  <span>Criterion-Wise Learning Gaps</span>
+                </h2>
+                <div className="space-y-3">
+                  {gapData.criterion_gaps.map((cg) => (
+                    <div key={cg.criterion_id} className="space-y-1">
+                      <div className="flex justify-between text-xs">
+                        <span className="font-medium text-forest-900">{cg.description}</span>
+                        <span className="text-forest-600">
+                          {cg.struggle_count}/{cg.students_evaluated} struggling ({cg.struggle_percentage}%) · Avg {cg.avg_awarded}/{cg.max_marks}
+                        </span>
+                      </div>
+                      <div className="w-full h-2.5 bg-forest-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-amber-500 rounded-full"
+                          style={{ width: `${Math.min(100, cg.struggle_percentage)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Topic Heatmap & Suggested Revision */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-white rounded-2xl p-6 border border-forest-200 shadow-sm space-y-3">
+                  <h2 className="text-base font-display font-bold text-forest-950 flex items-center space-x-2">
+                    <BookOpen className="w-4 h-4 text-forest-700" />
+                    <span>Topic Performance Heatmap</span>
+                  </h2>
+                  <div className="space-y-2">
+                    {gapData.topic_heatmap.map((t) => (
+                      <div key={t.topic} className="flex items-center justify-between p-3 rounded-xl bg-forest-50 border border-forest-100 text-xs">
+                        <span className="font-semibold text-forest-900">{t.topic}</span>
+                        <span className={`px-2.5 py-1 rounded-full font-bold ${
+                          t.avg_percentage >= 70 ? 'bg-emerald-100 text-emerald-800' :
+                          t.avg_percentage >= 45 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+                        }`}>
+                          {t.avg_percentage}% avg · {t.students_struggling} struggling
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl p-6 border border-forest-200 shadow-sm space-y-3">
+                  <h2 className="text-base font-display font-bold text-forest-950 flex items-center space-x-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600" />
+                    <span>Misconception Groups</span>
+                  </h2>
+                  {gapData.misconception_groups.length === 0 ? (
+                    <p className="text-xs text-forest-600">Insufficient repeated misconceptions to form semantic clusters.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {gapData.misconception_groups.map((mg, idx) => (
+                        <div key={idx} className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs space-y-1">
+                          <div className="flex justify-between font-semibold text-amber-950">
+                            <span>{mg.label}</span>
+                            <span>{mg.student_count} students ({mg.percentage}%)</span>
+                          </div>
+                          <p className="text-amber-900/80 italic">"{mg.sample_evidence}"</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'leaderboard' && (
+        <>
       {/* Logged-in Student Highlight */}
       {currentUser.role === 'STUDENT' && myEntry && (
         <div className="bg-white border-2 border-mint-400 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
@@ -232,6 +423,8 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({ currentUser, a
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

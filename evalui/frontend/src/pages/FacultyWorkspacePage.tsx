@@ -54,8 +54,22 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState('DBMS');
   const [instructions, setInstructions] = useState('');
-  const [questions, setQuestions] = useState([
-    { question_text: '', reference_answer: '', max_marks: 10, topic: '' },
+  const [questions, setQuestions] = useState<
+    {
+      question_text: string;
+      reference_answer: string;
+      max_marks: number;
+      topic: string;
+      rubric_criteria: { description: string; max_marks: number }[];
+    }[]
+  >([
+    {
+      question_text: '',
+      reference_answer: '',
+      max_marks: 10,
+      topic: '',
+      rubric_criteria: [],
+    },
   ]);
 
   // Editing question state
@@ -130,13 +144,35 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
       setError('Please fill in the assessment title, questions, and reference answers.');
       return;
     }
+    for (let i = 0; i < questions.length; i++) {
+      const q = questions[i];
+      if (q.rubric_criteria.length > 0) {
+        const sum = q.rubric_criteria.reduce((acc, r) => acc + (Number(r.max_marks) || 0), 0);
+        if (Math.abs(sum - q.max_marks) > 0.01) {
+          setError(`Question ${i + 1}: Rubric criterion marks (${sum}) must equal question max marks (${q.max_marks}).`);
+          return;
+        }
+        if (q.rubric_criteria.some((r) => !r.description.trim())) {
+          setError(`Question ${i + 1}: Every rubric criterion must have a description.`);
+          return;
+        }
+      }
+    }
     setLoading(true);
     try {
-      await api.createFacultyAssessment({ title, subject, instructions, questions });
+      await api.createFacultyAssessment({
+        title,
+        subject,
+        instructions,
+        questions: questions.map((q) => ({
+          ...q,
+          rubric_criteria: q.rubric_criteria.length > 0 ? q.rubric_criteria : undefined,
+        })),
+      });
       setStatusMsg('Draft assessment created. Verify each question with PS2 before approving and publishing.');
       setTitle('');
       setInstructions('');
-      setQuestions([{ question_text: '', reference_answer: '', max_marks: 10, topic: '' }]);
+      setQuestions([{ question_text: '', reference_answer: '', max_marks: 10, topic: '', rubric_criteria: [] }]);
       await loadAll();
       setTab('assessments');
     } catch (err: any) {
@@ -222,6 +258,24 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
       const msg = err?.response?.data?.detail || 'Cannot publish assessment.';
       setPublishModalError(msg);
       setError(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDeleteAssessment = async (assignmentId: string, asmTitle: string) => {
+    if (!window.confirm(`Permanently delete "${asmTitle}" and all its submissions & evaluation history?`)) {
+      return;
+    }
+    setError(null);
+    setStatusMsg(null);
+    setLoading(true);
+    try {
+      await api.deleteFacultyAssessment(assignmentId);
+      setStatusMsg(`Deleted assessment "${asmTitle}" and all associated records.`);
+      await loadAll();
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || 'Failed to delete assessment.');
     } finally {
       setLoading(false);
     }
@@ -456,6 +510,64 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
                   placeholder="Enter reference answer to verify with PS2..."
                   className="w-full rounded-xl border border-forest-200 px-3 py-2 text-sm bg-white"
                 />
+
+                <div className="space-y-2 pt-2 border-t border-forest-100">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-display font-semibold text-forest-700 uppercase tracking-wider">
+                      Rubric Criteria ({q.rubric_criteria.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = [...questions];
+                        next[idx].rubric_criteria.push({ description: '', max_marks: 2 });
+                        setQuestions(next);
+                      }}
+                      className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-white border border-forest-200 text-forest-800 text-[11px] font-semibold hover:bg-forest-50"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add Rubric Criterion</span>
+                    </button>
+                  </div>
+                  {q.rubric_criteria.map((rc, rIdx) => (
+                    <div key={rIdx} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={rc.description}
+                        onChange={(e) => {
+                          const next = [...questions];
+                          next[idx].rubric_criteria[rIdx].description = e.target.value;
+                          setQuestions(next);
+                        }}
+                        placeholder={`Criterion ${rIdx + 1} (e.g. Explanation of 1NF)`}
+                        className="flex-1 rounded-lg border border-forest-200 px-2.5 py-1.5 text-xs bg-white"
+                      />
+                      <input
+                        type="number"
+                        min={0.5}
+                        step={0.5}
+                        value={rc.max_marks}
+                        onChange={(e) => {
+                          const next = [...questions];
+                          next[idx].rubric_criteria[rIdx].max_marks = Number(e.target.value) || 0;
+                          setQuestions(next);
+                        }}
+                        className="w-20 rounded-lg border border-forest-200 px-2 py-1.5 text-xs bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = [...questions];
+                          next[idx].rubric_criteria.splice(rIdx, 1);
+                          setQuestions(next);
+                        }}
+                        className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
             ))}
           </div>
@@ -464,7 +576,7 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
             <button
               type="button"
               onClick={() =>
-                setQuestions([...questions, { question_text: '', reference_answer: '', max_marks: 10, topic: '' }])
+                setQuestions([...questions, { question_text: '', reference_answer: '', max_marks: 10, topic: '', rubric_criteria: [] }])
               }
               className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-forest-100 text-forest-800 text-xs font-display font-semibold"
             >
@@ -503,14 +615,24 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
                       </span>
                     </p>
                   </div>
-                  {!asm.is_published && (
+                  <div className="flex items-center space-x-2">
+                    {!asm.is_published && (
+                      <button
+                        onClick={() => handleStartPublishFlow(asm)}
+                        className="px-4 py-2 rounded-xl bg-forest-900 text-white text-xs font-display font-semibold hover:bg-forest-800"
+                      >
+                        Publish Assessment
+                      </button>
+                    )}
                     <button
-                      onClick={() => handleStartPublishFlow(asm)}
-                      className="px-4 py-2 rounded-xl bg-forest-900 text-white text-xs font-display font-semibold hover:bg-forest-800"
+                      onClick={() => handleDeleteAssessment(asm.id, asm.title)}
+                      className="inline-flex items-center space-x-1 px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-display font-semibold border border-red-200"
+                      title="Permanently delete assessment, submissions, and evaluation history"
                     >
-                      Publish Assessment
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
                     </button>
-                  )}
+                  </div>
                 </div>
 
                 <div className="space-y-3">
@@ -729,10 +851,10 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
                         </span>
                         <div className="flex items-center space-x-2 text-[11px] font-semibold">
                           <span className="px-2.5 py-0.5 rounded-full bg-forest-50 text-forest-700 border border-forest-200">
-                            {q.verification_status}
+                            PS2: {q.verification_status === 'VERIFIED' ? 'Verified' : q.verification_status === 'INVALIDATED' ? 'Needs Re-verification' : 'Unverified'}
                           </span>
                           <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                            {q.review_status}
+                            Review: {q.review_status === 'APPROVED' ? 'Approved' : q.review_status === 'REJECTED' ? 'Rejected' : 'Approval Required'}
                           </span>
                         </div>
                       </div>

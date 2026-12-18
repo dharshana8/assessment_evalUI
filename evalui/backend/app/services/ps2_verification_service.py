@@ -124,16 +124,19 @@ class PS2VerificationService:
         factual_indices = [
             i for i, s in enumerate(resp_sents) if self._classify_claim_type(s) == "factual"
         ]
+        neg_words = {"no", "not", "never", "without", "cannot", "doesn't", "don't", "isn't", "aren't", "prevents", "lacks"}
         if len(factual_indices) >= 2:
             resp_embs = self.similarity_engine.encode_sentences(resp_sents)
             for idx_a in range(len(factual_indices)):
                 i = factual_indices[idx_a]
                 sims_i = self.similarity_engine.compute_similarity_with_embs(resp_sents[i], resp_embs)
+                i_neg = bool(neg_words.intersection(set(resp_sents[i].lower().split())))
                 for idx_b in range(idx_a + 1, len(factual_indices)):
                     j = factual_indices[idx_b]
-                    if sims_i[j] >= 0.35:
+                    j_neg = bool(neg_words.intersection(set(resp_sents[j].lower().split())))
+                    if sims_i[j] >= 0.35 and i_neg != j_neg:
                         pair_res = self.nli_engine.evaluate_pair(resp_sents[i], resp_sents[j])
-                        if pair_res["contradiction"] > 0.70:
+                        if pair_res["contradiction"] > 0.85:
                             internal_contra_indices.add(i)
                             internal_contra_indices.add(j)
 
@@ -318,7 +321,7 @@ class PS2VerificationService:
             if contradicted_count > 0 and supported_count == 0:
                 verdict = "fabricated"
             elif contradicted_count > 0:
-                verdict = "misleading"
+                verdict = "partially_reliable" if reliability_score >= 60.0 else "misleading"
             elif supported_count == factual_count:
                 verdict = "trustworthy"
             elif supported_count > 0:

@@ -78,3 +78,61 @@ def test_ps2_empty_input():
     assert res["verdict"] == "unverifiable"
     assert res["claims"] == []
     assert res["reliability_score"] == 0.0
+
+
+def test_ps2_one_way_paraphrase_supported():
+    svc = PS2VerificationService()
+    pdf = "Normalization reduces duplicate data and prevents insertion, update and deletion anomalies."
+    ref = "Normalization minimizes data redundancy and avoids modification anomalies."
+    res = svc.verify(ref, pdf)
+    assert res["claims"][0]["status"] == "supported"
+    assert res["verdict"] == "trustworthy"
+
+
+def test_ps2_one_way_different_sentence_structure_supported():
+    svc = PS2VerificationService()
+    pdf = "To achieve 3NF, a relation must be in 2NF and contain no transitive dependencies."
+    ref = "A table without transitive dependencies that is already in 2NF satisfies 3NF."
+    res = svc.verify(ref, pdf)
+    assert res["claims"][0]["status"] == "supported"
+
+
+def test_ps2_one_way_factually_reversed_contradicted():
+    svc = PS2VerificationService()
+    pdf = "DBMS reduces data redundancy."
+    ref = "DBMS increases data redundancy."
+    res = svc.verify(ref, pdf)
+    assert res["claims"][0]["status"] == "contradicted"
+
+
+def test_ps2_one_way_not_discussed_unsupported():
+    svc = PS2VerificationService()
+    pdf = "DBMS supports data sharing among authorized users."
+    ref = "Quantum computers use qubits for parallel computation."
+    res = svc.verify(ref, pdf)
+    assert res["claims"][0]["status"] == "unsupported"
+    assert res["claims"][0]["status"] != "contradicted"
+
+
+def test_ps2_one_way_mixed_claims_independent():
+    svc = PS2VerificationService()
+    pdf = "DBMS reduces data redundancy. DBMS provides security through access control."
+    ref = "DBMS reduces data redundancy. DBMS has no security features."
+    res = svc.verify(ref, pdf)
+    statuses = [c["status"] for c in res["claims"]]
+    assert statuses[0] == "supported"
+    assert statuses[1] == "contradicted"
+
+
+def test_ps2_one_way_long_pdf_extra_topics_not_penalized():
+    svc = PS2VerificationService()
+    pdf = (
+        "1NF requires atomic values. 2NF eliminates partial dependency. "
+        "3NF eliminates transitive dependency. BCNF is a stronger form of 3NF. "
+        "4NF addresses multi-valued dependencies. 5NF addresses join dependencies."
+    )
+    ref = "2NF eliminates partial dependency."
+    res = svc.verify(ref, pdf)
+    assert res["claims"][0]["status"] == "supported"
+    assert res["factual_consistency"] == 100.0
+    assert res["verdict"] == "trustworthy"

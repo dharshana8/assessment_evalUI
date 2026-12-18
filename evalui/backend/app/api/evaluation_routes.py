@@ -64,21 +64,18 @@ def trigger_evaluation(
     questions = (db.query(AssessmentQuestion)
                  .filter(AssessmentQuestion.assignment_id == assignment.id)
                  .order_by(AssessmentQuestion.created_at, AssessmentQuestion.id).all())
+    if questions and any(q.review_status != "APPROVED" for q in questions):
+        raise HTTPException(status_code=400, detail="Faculty reference answer is pending approval.")
     rubric_list = []
-    for c in assignment.rubric_criteria:
+    for c in sorted(assignment.rubric_criteria, key=lambda x: x.order):
         try:
             kws = json.loads(c.keywords) if c.keywords else []
         except Exception:
             kws = [k.strip() for k in str(c.keywords).split(",") if k.strip()]
-        
-        target = c.description
-        if questions:
-            if not 0 <= c.order < len(questions) or questions[c.order].question_text != c.description:
-                raise HTTPException(409, "Question and rubric order disagree. Review the assessment.")
-            target = questions[c.order].reference_answer
+
         rubric_list.append({
             "id": c.id,
-            "description": target,
+            "description": c.description,
             "max_marks": c.max_marks,
             "keywords": kws
         })
@@ -105,7 +102,8 @@ def trigger_evaluation(
         question=assignment.question,
         reference_answer=assignment.reference_answer,
         duplicate_score=dup_result["duplicate_score"],
-        duplicate_type=dup_result["duplicate_type"]
+        duplicate_type=dup_result["duplicate_type"],
+        reference_approved=bool(questions),
     )
 
     rel_info = eval_result.get("reliability", {})
@@ -168,6 +166,17 @@ def trigger_evaluation(
 
     return get_evaluation(db_eval.id, db, current_user)
 
+@router.get("/learning-gaps")
+def get_learning_gaps(
+    assignment_id: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("STAFF", "INSTRUCTOR", "ORG_ADMIN", "PLATFORM_ADMIN")),
+):
+    """Faculty-only aggregated learning gap analytics and misconception groups."""
+    from app.services.learning_gap_service import LearningGapService
+    return LearningGapService.compute_learning_gaps(db=db, assignment_id=assignment_id)
+
+
 @router.get("/leaderboard")
 def get_leaderboard(
     assignment_id: Optional[str] = None,
@@ -205,8 +214,12 @@ def get_leaderboard(
         return []
 
     student_ids = list({k[0] for k in latest_by_student_asm.keys()})
-    users = db.query(User).filter(User.id.in_(student_ids)).all()
-    user_map = {u.id: u for u in users}
+    from sqlalchemy import or_
+    users = db.query(User).filter(or_(User.id.in_(student_ids), User.email.in_(student_ids))).all()
+    user_map = {}
+    for u in users:
+        user_map[u.id] = u
+        user_map[u.email] = u
 
     # Aggregate marks per student
     agg: Dict[str, Dict[str, Any]] = {}
@@ -215,15 +228,13 @@ def get_leaderboard(
         if not u:
             continue
         if student_id not in agg:
-            from app.api.auth_routes import _parse_identity
-            meta = _parse_identity(u.email, u.role)
             agg[student_id] = {
                 "student_id": student_id,
                 "student_name": u.name,
                 "student_email": u.email,
-                "department": meta.get("department") or "General",
-                "batch": meta.get("batch"),
-                "organization_code": meta.get("organization_code"),
+                "department": getattr(u, "department", None) or "General",
+                "batch": getattr(u, "batch", None),
+                "organization_code": getattr(u, "organization_code", None),
                 "assignments_completed": 0,
                 "total_awarded": 0.0,
                 "total_max": 0.0,
@@ -392,18 +403,19 @@ def get_evaluation(
     verified_questions = (db.query(AssessmentQuestion)
                           .filter(AssessmentQuestion.assignment_id == assignment.id)
                           .order_by(AssessmentQuestion.created_at, AssessmentQuestion.id).all())
-    for criterion in assignment.rubric_criteria:
-        question = verified_questions[criterion.order] if criterion.order is not None and 0 <= criterion.order < len(verified_questions) else None
-        if question is None:
-            continue
-        report = json.loads(question.latest_verification_json) if question.latest_verification_json else {}
-        citations = report.get("source_citations", [])
-        source_provenance.append(SourceProvenance(
-            criterion_id=criterion.id,
-            verification_status=question.verification_status,
-            source_documents=sorted({c["document_name"] for c in citations if c.get("document_name")}),
-            cited_pages=sorted({f"{c['document_name']} p. {c['page_number']}" for c in citations if c.get("document_name") and c.get("page_number")}),
-        ))
+    if current_user.role != "STUDENT":
+        for criterion in assignment.rubric_criteria:
+            question = verified_questions[criterion.order] if criterion.order is not None and 0 <= criterion.order < len(verified_questions) else None
+            if question is None:
+                continue
+            report = json.loads(question.latest_verification_json) if question.latest_verification_json else {}
+            citations = report.get("source_citations", [])
+            source_provenance.append(SourceProvenance(
+                criterion_id=criterion.id,
+                verification_status=question.verification_status,
+                source_documents=sorted({c["document_name"] for c in citations if c.get("document_name")}),
+                cited_pages=sorted({f"{c['document_name']} p. {c['page_number']}" for c in citations if c.get("document_name") and c.get("page_number")}),
+            ))
 
     return EvaluationResponse(
         evaluation_id=db_eval.id,
@@ -494,8 +506,15 @@ def list_evaluations(
     if current_user.role == "STUDENT":
         sub_query = sub_query.filter(Submission.student_id == current_user.id)
     elif current_user.role in ("STAFF", "INSTRUCTOR"):
+        from sqlalchemy import or_
         owned_asm_ids = [
-            a.id for a in db.query(Assignment).filter(Assignment.created_by == current_user.id).all()
+            a.id for a in db.query(Assignment).filter(
+                or_(
+                    Assignment.created_by == current_user.id,
+                    Assignment.created_by == current_user.email,
+                    Assignment.created_by.is_(None),
+                )
+            ).all()
         ]
         if not owned_asm_ids:
             return []

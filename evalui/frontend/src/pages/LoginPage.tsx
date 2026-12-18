@@ -325,6 +325,41 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               <ArrowRight className="w-4 h-4 stroke-[2.5]" />
             </button>
           </form>
+
+          <div className="pt-4 border-t border-slate-100 space-y-2">
+            <p className="text-[11px] font-display font-semibold uppercase tracking-wider text-slate-500 text-center">
+              Quick Login (Default Accounts)
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { label: 'Admin', email: 'admin@sece.ac.in', pw: 'Admin@123', cls: 'bg-slate-100 hover:bg-slate-200 text-forest-900' },
+                { label: 'Faculty', email: 'faculty@sece.ac.in', pw: 'Faculty@123', cls: 'bg-forest-900 hover:bg-forest-800 text-white' },
+                { label: 'Student', email: 'student@sece.ac.in', pw: 'Student@123', cls: 'bg-mint-500 hover:bg-mint-400 text-forest-950' },
+              ].map((btn) => (
+                <button
+                  key={btn.label}
+                  type="button"
+                  disabled={isLoading}
+                  onClick={async () => {
+                    setErrorMsg(null);
+                    setIsLoading(true);
+                    try {
+                      const userRes = await api.login(btn.email, btn.pw);
+                      onLoginSuccess(userRes);
+                    } catch (err: any) {
+                      const detail = err?.response?.data?.detail || 'Quick login failed.';
+                      setErrorMsg(typeof detail === 'string' ? detail : 'Quick login failed.');
+                    } finally {
+                      setIsLoading(false);
+                    }
+                  }}
+                  className={`py-2 px-3 rounded-xl text-xs font-display font-semibold transition-colors disabled:opacity-50 ${btn.cls}`}
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         {/* Footer Banner */}
