@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import List, Optional
 from datetime import datetime
 
 class TextSubmissionCreate(BaseModel):
@@ -15,6 +15,13 @@ class SubmissionResponse(BaseModel):
     original_filename: Optional[str]
     content: str
     submitted_at: datetime
+    ocr_confidence: Optional[float] = None
+    extraction_status: Optional[str] = None
+    extraction_method: Optional[str] = None
+    extraction_time: Optional[float] = None
+    warnings: List[str] = []
+    language: Optional[str] = None
+    segments: List[dict] = []
 
     class Config:
         from_attributes = True

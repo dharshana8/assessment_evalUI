@@ -13,6 +13,9 @@ from app.api.submission_routes import router as submission_router
 from app.api.evaluation_routes import router as evaluation_router
 
 from app.api.auth_routes import router as auth_router
+from app.api.reliability_routes import router as reliability_router
+from app.api.reference_routes import router as reference_router
+from app.api.faculty_workflow_routes import router as faculty_workflow_router
 
 setup_logging()
 
@@ -51,6 +54,9 @@ app.include_router(auth_router, prefix=settings.API_V1_STR)
 app.include_router(assignment_router, prefix=settings.API_V1_STR)
 app.include_router(submission_router, prefix=settings.API_V1_STR)
 app.include_router(evaluation_router, prefix=settings.API_V1_STR)
+app.include_router(reliability_router, prefix=settings.API_V1_STR)
+app.include_router(reference_router, prefix=settings.API_V1_STR)
+app.include_router(faculty_workflow_router, prefix=settings.API_V1_STR)
 
 
 @app.get("/")

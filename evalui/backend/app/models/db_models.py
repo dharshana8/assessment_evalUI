@@ -15,6 +15,7 @@ class User(Base):
     name = Column(String(100), nullable=False)
     email = Column(String(100), unique=True, nullable=False)
     role = Column(String(20), nullable=False, default="INSTRUCTOR")  # INSTRUCTOR or STUDENT
+    hashed_password = Column(String(255), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 class Assignment(Base):
@@ -27,6 +28,7 @@ class Assignment(Base):
     reference_answer = Column(Text, nullable=True)
     total_marks = Column(Float, nullable=False)
     created_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+    is_published = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     rubric_criteria = relationship("RubricCriterion", back_populates="assignment", cascade="all, delete-orphan")
@@ -117,3 +119,67 @@ class TeacherOverride(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     criterion_evaluation = relationship("CriterionEvaluation", back_populates="teacher_overrides")
+
+
+class ReferenceDocument(Base):
+    __tablename__ = "reference_documents"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    faculty_id = Column(String(36), ForeignKey("users.id"), nullable=False)
+    filename = Column(String(255), nullable=False)
+    subject = Column(String(120), nullable=False)
+    file_hash = Column(String(64), nullable=False)
+    status = Column(String(30), nullable=False, default="PROCESSING")
+    error_message = Column(Text, nullable=True)
+    page_count = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    chunks = relationship("ReferenceChunk", back_populates="document", cascade="all, delete-orphan")
+
+
+class ReferenceChunk(Base):
+    __tablename__ = "reference_chunks"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    document_id = Column(String(36), ForeignKey("reference_documents.id"), nullable=False)
+    faculty_id = Column(String(36), ForeignKey("users.id"), nullable=False)
+    page_number = Column(Integer, nullable=False, default=1)
+    chunk_index = Column(Integer, nullable=False, default=0)
+    content = Column(Text, nullable=False)
+    embedding_json = Column(Text, nullable=True)
+
+    document = relationship("ReferenceDocument", back_populates="chunks")
+
+
+class AssessmentQuestion(Base):
+    __tablename__ = "assessment_questions"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    assignment_id = Column(String(36), ForeignKey("assignments.id"), nullable=False)
+    question_text = Column(Text, nullable=False)
+    reference_answer = Column(Text, nullable=False)
+    max_marks = Column(Float, nullable=False)
+    topic = Column(String(150), nullable=True)
+    verification_status = Column(String(30), nullable=False, default="UNVERIFIED")
+    review_status = Column(String(30), nullable=False, default="PENDING")
+    approved_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+    approved_at = Column(DateTime, nullable=True)
+    latest_verification_json = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    history = relationship("VerificationHistory", back_populates="question", cascade="all, delete-orphan")
+
+
+class VerificationHistory(Base):
+    __tablename__ = "verification_history"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    question_id = Column(String(36), ForeignKey("assessment_questions.id"), nullable=False)
+    faculty_id = Column(String(36), ForeignKey("users.id"), nullable=False)
+    reference_answer_snapshot = Column(Text, nullable=False)
+    reliability_score = Column(Float, nullable=True)
+    verdict = Column(String(40), nullable=True)
+    report_json = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    question = relationship("AssessmentQuestion", back_populates="history")

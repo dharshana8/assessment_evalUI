@@ -65,7 +65,11 @@ class ReliabilityEngine:
                 {"text": ent.text, "label": ent.label_}
                 for ent in sent.ents
             ]
-            noun_chunks = [chunk.text for chunk in sent.noun_chunks if len(chunk.text.split()) > 1]
+            noun_chunks = (
+                [chunk.text for chunk in sent.noun_chunks if len(chunk.text.split()) > 1]
+                if doc.has_annotation("DEP")
+                else []
+            )
             numbers = [token.text for token in sent if token.like_num or token.pos_ == "NUM"]
 
             claims.append({

@@ -2,20 +2,26 @@ import json
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from app.core.security import get_current_user, require_roles
 from app.database.database import get_db
-from app.models.db_models import Assignment, RubricCriterion
+from app.models.db_models import Assignment, RubricCriterion, User
 from app.schemas.assignment import AssignmentCreate, AssignmentResponse
 
 router = APIRouter(prefix="/assignments", tags=["Assignments"])
 
 @router.post("", response_model=AssignmentResponse)
-def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
+def create_assignment(
+    payload: AssignmentCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("PLATFORM_ADMIN", "ORG_ADMIN", "STAFF", "INSTRUCTOR")),
+):
     assignment = Assignment(
         title=payload.title,
         subject=payload.subject,
         question=payload.question,
         reference_answer=payload.reference_answer,
-        total_marks=payload.total_marks
+        total_marks=payload.total_marks,
+        created_by=current_user.id,
     )
     db.add(assignment)
     db.flush()
@@ -44,32 +50,48 @@ def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
     return assignment
 
 @router.get("", response_model=List[AssignmentResponse])
-def list_assignments(role: str = "STUDENT", db: Session = Depends(get_db)):
-    assignments = db.query(Assignment).all()
+def list_assignments(
+    role: str = "STUDENT",
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    query = db.query(Assignment)
+    if current_user.role in ("STAFF", "INSTRUCTOR"):
+        query = query.filter(Assignment.created_by == current_user.id)
+    elif current_user.role == "STUDENT":
+        query = query.filter(Assignment.is_published == True)
+    assignments = query.all()
     for a in assignments:
         for c in a.rubric_criteria:
             try:
                 c.keywords = json.loads(c.keywords) if c.keywords else []
             except Exception:
                 c.keywords = [k.strip() for k in str(c.keywords).split(",") if k.strip()]
-        # Strip reference_answer for STUDENT role
-        if role.upper() == "STUDENT":
+        if current_user.role == "STUDENT" or role.upper() == "STUDENT":
             a.reference_answer = None
     return assignments
 
 @router.get("/{assignment_id}", response_model=AssignmentResponse)
-def get_assignment(assignment_id: str, role: str = "STUDENT", db: Session = Depends(get_db)):
+def get_assignment(
+    assignment_id: str,
+    role: str = "STUDENT",
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found")
-    
+
+    if current_user.role in ("STAFF", "INSTRUCTOR") and assignment.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to access this assessment.")
+
     for c in assignment.rubric_criteria:
         try:
             c.keywords = json.loads(c.keywords) if c.keywords else []
         except Exception:
             c.keywords = [k.strip() for k in str(c.keywords).split(",") if k.strip()]
 
-    if role.upper() == "STUDENT":
+    if current_user.role == "STUDENT" or role.upper() == "STUDENT":
         assignment.reference_answer = None
 
     return assignment

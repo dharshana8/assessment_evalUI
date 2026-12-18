@@ -14,6 +14,7 @@ import { CreateAssignmentPage } from './pages/CreateAssignmentPage';
 import { StudentSubmission } from './pages/StudentSubmission';
 import { FacultySubmissionsPage } from './pages/FacultySubmissionsPage';
 import { EvaluationResult } from './pages/EvaluationResult';
+import { FacultyWorkspacePage } from './pages/FacultyWorkspacePage';
 import { User } from './types/auth';
 import { Assignment, EvaluationResultData } from './types/evaluation';
 import { api } from './services/api';
@@ -245,6 +246,7 @@ export const App: React.FC = () => {
 
   // Reusable Complete Logout Handler
   const handleLogout = () => {
+    api.logout();
     try {
       localStorage.removeItem('evalui_user');
       localStorage.removeItem('evalui_token');
@@ -256,6 +258,36 @@ export const App: React.FC = () => {
     setActiveTab('login');
     window.history.replaceState(null, '', '/login');
   };
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setCurrentUser(null);
+      setActiveTab('login');
+      window.history.replaceState(null, '', '/login');
+    };
+    window.addEventListener('evalui:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('evalui:unauthorized', onUnauthorized);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.getMe()
+      .then((user) => {
+        if (!cancelled && user) {
+          setCurrentUser(user);
+          localStorage.setItem('evalui_user', JSON.stringify(user));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          localStorage.removeItem('evalui_user');
+          setCurrentUser(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Handle Evaluation Complete
   const handleEvaluationComplete = (result: EvaluationResultData) => {
@@ -322,7 +354,7 @@ export const App: React.FC = () => {
                       onViewResults={() => handleNavigate('submissions')}
                     />
                   ) : (
-                    <StaffDashboard user={currentUser} assignments={assignments} onSelectAssignment={setSelectedAssignment} onNavigate={handleNavigate} />
+                    <FacultyWorkspacePage />
                   )}
 
                 </>
@@ -343,15 +375,9 @@ export const App: React.FC = () => {
                 />
               )}
 
-              {/* Faculty Create Assignment Page */}
+              {/* Faculty Create Assignment Page -> Unified Faculty Workspace */}
               {currentUser.role !== 'STUDENT' && activeTab === 'create-assignment' && (
-                <CreateAssignmentPage
-                  onAssignmentCreated={(newAssignment) => {
-                    fetchAssignments();
-                    setSelectedAssignment(newAssignment);
-                    handleNavigate('assignments');
-                  }}
-                />
+                <FacultyWorkspacePage initialTab="create" />
               )}
 
               {/* Faculty Submission Management & Evaluation Review Page */}
@@ -413,6 +439,11 @@ export const App: React.FC = () => {
               {/* Analytics & Reports View */}
               {(activeTab === 'reports' || activeTab === 'progress') && (
                 <ReportsPage user={currentUser} />
+              )}
+
+              {/* Phase 2 Faculty Reference & Verification Workspace */}
+              {currentUser.role !== 'STUDENT' && activeTab === 'faculty-workspace' && (
+                <FacultyWorkspacePage />
               )}
             </>
           )}

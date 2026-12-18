@@ -297,3 +297,102 @@ def test_partially_incomplete_answer_partial_credit():
 
     assert res["criteria"][0]["status"] in ["PARTIAL", "UNSUPPORTED"]
     assert 0.0 < res["criteria"][0]["awarded_marks"] < 2.0
+
+
+# --- Explicit Task 1 Regression Test Cases A-H ---
+
+def test_regression_case_a_fully_correct():
+    """A. Fully correct answer → full credit"""
+    engine = EvaluationEngine()
+    rubric = [
+        {"id": "c1", "description": "Client sends SYN packet to initiate connection.", "max_marks": 2.0, "keywords": ["client", "SYN", "packet"]},
+        {"id": "c2", "description": "Server responds with SYN-ACK packet to acknowledge.", "max_marks": 2.0, "keywords": ["server", "SYN-ACK", "packet"]}
+    ]
+    answer = "The client sends a SYN packet to initiate connection. The server responds with a SYN-ACK packet to acknowledge."
+    res = engine.evaluate_submission(answer, rubric)
+    assert res["total_score"] == 4.0
+    assert res["percentage"] == 100.0
+
+
+def test_regression_case_b_paraphrased_correct():
+    """B. Paraphrased correct answer → full/high credit"""
+    engine = EvaluationEngine()
+    rubric = [
+        {"id": "c1", "description": "Photosynthesis converts solar light into stored chemical energy in glucose.", "max_marks": 2.0, "keywords": ["photosynthesis", "light", "energy", "glucose"]}
+    ]
+    answer = "Photosynthesis is the process where plants convert solar light into stored chemical energy."
+    res = engine.evaluate_submission(answer, rubric)
+    assert res["total_score"] >= 1.0
+
+
+def test_regression_case_c_partial_answer():
+    """C. Partial answer → partial credit"""
+    engine = EvaluationEngine()
+    rubric = [
+        {"id": "c1", "description": "TCP three-way handshake involves SYN, SYN-ACK, and ACK packets.", "max_marks": 4.0, "keywords": ["SYN", "SYN-ACK", "ACK"]}
+    ]
+    answer = "The client sends a SYN packet to start the connection."
+    res = engine.evaluate_submission(answer, rubric)
+    assert 0.0 < res["total_score"] < 4.0
+    assert res["criteria"][0]["status"] == "PARTIAL"
+
+
+def test_regression_case_d_incorrect_answer():
+    """D. Incorrect answer → low score"""
+    engine = EvaluationEngine()
+    rubric = [
+        {"id": "c1", "description": "TCP is a connection-oriented protocol.", "max_marks": 2.0, "keywords": ["connection-oriented"]}
+    ]
+    answer = "Datagrams are sent without establishing any session across networks."
+    res = engine.evaluate_submission(answer, rubric)
+    assert res["total_score"] <= 0.5
+
+
+def test_regression_case_e_contradictory_answer():
+    """E. Contradictory answer → contradiction penalty (0 marks)"""
+    engine = EvaluationEngine()
+    rubric = [
+        {"id": "c1", "description": "TCP is a connection-oriented protocol.", "max_marks": 2.0, "keywords": ["connection-oriented"]}
+    ]
+    answer = "TCP is not a connection-oriented protocol and never establishes connections."
+    res = engine.evaluate_submission(answer, rubric)
+    assert res["total_score"] == 0.0
+    assert res["criteria"][0]["status"] == "CONTRADICTED"
+
+
+def test_regression_case_f_keyword_only_answer():
+    """F. Keyword-only answer → keyword stuffing warning"""
+    engine = EvaluationEngine()
+    rubric = [
+        {"id": "c1", "description": "Detailed explanation of client sending SYN packet for session request.", "max_marks": 2.0, "keywords": ["client", "SYN", "packet"]}
+    ]
+    answer = "SYN SYN packet client packet SYN client SYN."
+    res = engine.evaluate_submission(answer, rubric)
+    assert res["criteria"][0]["keyword_stuffing_detected"] is True
+    assert res["total_score"] < 2.0
+
+
+def test_regression_case_g_correct_technical_sentence_with_many_rubric_terms():
+    """G. Correct technical sentence with many rubric terms → NO keyword stuffing penalty"""
+    engine = EvaluationEngine()
+    rubric = [
+        {"id": "c1", "description": "Client sends SYN packet to request connection.", "max_marks": 2.0, "keywords": ["client", "SYN", "packet", "connection"]},
+        {"id": "c2", "description": "Server responds with SYN-ACK packet.", "max_marks": 2.0, "keywords": ["server", "SYN-ACK", "packet"]}
+    ]
+    answer = "The client sends a SYN packet to request a reliable connection, and the server responds with a SYN-ACK packet."
+    res = engine.evaluate_submission(answer, rubric)
+    assert res["criteria"][0]["keyword_stuffing_detected"] is False
+    assert res["criteria"][1]["keyword_stuffing_detected"] is False
+    assert res["total_score"] == 4.0
+
+
+def test_regression_case_h_off_topic_answer():
+    """H. Off-topic answer → low score (0 marks)"""
+    engine = EvaluationEngine()
+    rubric = [
+        {"id": "c1", "description": "TCP is a connection-oriented protocol.", "max_marks": 2.0, "keywords": ["connection-oriented"]}
+    ]
+    answer = "Cricket is played between two teams with bats and balls."
+    res = engine.evaluate_submission(answer, rubric)
+    assert res["total_score"] == 0.0
+

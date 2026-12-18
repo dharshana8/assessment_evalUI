@@ -187,16 +187,14 @@ class EvaluationEngine:
                 sim_val = sim_scores[idx] if idx < len(sim_scores) else 0.0
                 nli_res = nli_results[idx] if idx < len(nli_results) else {"entailment": 0.0, "contradiction": 0.0, "neutral": 1.0}
 
-                # Prioritize strong semantic similarity and entailment for matching evidence
-                selection_val = 0.6 * nli_res["entailment"] + 0.4 * sim_val
+                # Evaluate sentence relevance with high weight on NLI entailment and semantic similarity
+                # Exclude sentences with high contradiction probability unless no better alternative exists
+                contra = nli_res["contradiction"]
+                entail = nli_res["entailment"]
 
-                # If strong entailment support is found (> 0.50), select immediately
-                if nli_res["entailment"] > 0.50 and selection_val > best_combined_val:
-                    best_combined_val = selection_val + 2.0  # Boost entailed match
-                    best_candidate_idx = idx
-                    best_nli_res = nli_res
+                selection_val = 0.5 * entail + 0.5 * sim_val - (0.8 * contra if contra > 0.5 else 0.0)
 
-                elif selection_val > best_combined_val:
+                if selection_val > best_combined_val:
                     best_combined_val = selection_val
                     best_candidate_idx = idx
                     best_nli_res = nli_res
@@ -230,8 +228,14 @@ class EvaluationEngine:
             keyword_stuffing = FeedbackEngine.detect_keyword_stuffing(
                 lexical_score=lex_score,
                 semantic_score=best_sim,
-                entailment_score=entail_prob
+                entailment_score=entail_prob,
+                sentence_text=best_sentence["text"] if best_sentence else ""
             )
+            if keyword_stuffing:
+                # If keyword stuffing is genuinely detected (unnatural term list with poor coherence/semantics), cap awarded marks
+                awarded = min(awarded, round(0.25 * crit_max * 2.0) / 2.0)
+                if status == "ENTAILED":
+                    status = "PARTIAL"
 
             # 6. Evidence Structuring
             if best_sentence is not None:

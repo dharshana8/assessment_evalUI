@@ -17,6 +17,10 @@ sentence-transformers==3.0.1
 transformers==4.41.0
 spacy==3.7.4
 PyMuPDF==1.24.7
+pytesseract==0.3.13
+opencv-python-headless==4.10.0.84
+Pillow==10.4.0
+faster-whisper==1.0.3
 
 # Utilities
 python-multipart==0.0.9

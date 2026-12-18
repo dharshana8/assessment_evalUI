@@ -26,6 +26,14 @@ class Settings(BaseSettings):
     CONTRADICTION_THRESHOLD: float = 0.60
     KEYWORD_STUFFING_SEMANTIC_MAX: float = 0.45
     KEYWORD_STUFFING_LEXICAL_MIN: float = 0.70
+
+    # Multi-Modal & Resource Limits (8 GB RAM Optimization)
+    MAX_UPLOAD_SIZE_MB: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "100"))
+    MAX_PDF_PAGES: int = int(os.getenv("MAX_PDF_PAGES", "500"))
+    MAX_AUDIO_DURATION_SECONDS: int = int(os.getenv("MAX_AUDIO_DURATION_SECONDS", "600"))
+    MAX_VIDEO_SIZE_MB: int = int(os.getenv("MAX_VIDEO_SIZE_MB", "100"))
+    MAX_VIDEO_DURATION_SECONDS: int = int(os.getenv("MAX_VIDEO_DURATION_SECONDS", "600"))
+    MAX_CONCURRENT_JOBS: int = int(os.getenv("MAX_CONCURRENT_JOBS", "2"))
     
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

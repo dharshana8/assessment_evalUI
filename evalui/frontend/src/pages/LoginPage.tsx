@@ -10,12 +10,13 @@ interface LoginPageProps {
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'setup-password'>('login');
   
   // Registration / Login Form Fields
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [activationToken, setActivationToken] = useState('');
   const [role, setRole] = useState<UserRole>('STAFF');
   const [department, setDepartment] = useState('CSBS');
   const [batch, setBatch] = useState('2024');
@@ -46,39 +47,58 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       return;
     }
 
+    if (!password || password.length < (authMode === 'login' ? 1 : 6)) {
+      setErrorMsg(authMode === 'login' ? 'Please enter your password.' : 'Password must be at least 6 characters.');
+      return;
+    }
+
     setIsLoading(true);
 
     try {
-      let userRes: User;
+      let userRes: any;
       if (authMode === 'register') {
         userRes = await api.register({
           name: name || email.split('@')[0],
           email,
-          role,
+          password,
           department,
-          batch: role === 'STUDENT' ? batch : undefined,
+          batch,
           organization_name: collegeName
         });
+      } else if (authMode === 'setup-password') {
+        if (!activationToken.trim()) {
+          setErrorMsg('Please enter the admin-issued activation token.');
+          setIsLoading(false);
+          return;
+        }
+        userRes = await api.setupPassword(email, activationToken.trim(), password);
       } else {
-        userRes = await api.login(email, role, department, batch);
+        userRes = await api.login(email, password);
       }
       onLoginSuccess(userRes);
     } catch (err: any) {
-      // Fallback local auth creation if backend auth endpoint returns error
-      const domain = email.split('@')[1] || 'sece.ac.in';
-      const code = domain.split('.')[0].toUpperCase();
-      const userRes: User = {
-        id: 'usr_' + Date.now(),
-        name: name || email.split('@')[0].split('.').map(s => s.charAt(0).toUpperCase() + s.slice(1)).join(' '),
-        email: email.trim().toLowerCase(),
-        role: role,
-        organization_id: 'org_' + code.toLowerCase(),
-        organization_name: collegeName || (code === 'SECE' ? 'Sri Eshwar College of Engineering' : `${code} Institution`),
-        organization_code: code,
-        department: department,
-        batch: role === 'STUDENT' ? batch : undefined
-      };
+      const status = err?.response?.status;
+      const detail = err?.response?.data?.detail || 'Authentication failed. Please check your credentials.';
+      if (status === 403 && typeof detail === 'string' && detail.toLowerCase().includes('activation required')) {
+        setAuthMode('setup-password');
+        setErrorMsg('Account activation required. Enter your admin-issued activation token and a new password.');
+      } else {
+        setErrorMsg(typeof detail === 'string' ? detail : 'Authentication failed.');
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleQuickLogin = async (quickEmail: string, quickPassword: string) => {
+    setErrorMsg(null);
+    setIsLoading(true);
+    try {
+      const userRes = await api.login(quickEmail, quickPassword);
       onLoginSuccess(userRes);
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail || 'Quick login failed.';
+      setErrorMsg(typeof detail === 'string' ? detail : 'Quick login failed.');
     } finally {
       setIsLoading(false);
     }
@@ -176,7 +196,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
           <div>
             <h3 className="text-2xl font-display font-bold text-forest-900">
-              {authMode === 'login' ? 'Institutional Sign In' : 'Register New User'}
+              {authMode === 'login'
+                ? 'Institutional Sign In'
+                : authMode === 'setup-password'
+                ? 'Activate Existing Account'
+                : 'Register Student Account'}
             </h3>
             <p className="text-xs text-forest-600 mt-1 font-sans">
               {authMode === 'login' 
@@ -225,6 +249,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 className="w-full bg-forest-50/50 border border-forest-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-900 focus:outline-none focus:border-mint-500 transition-all font-mono"
               />
             </div>
+
+            {authMode === 'setup-password' && (
+              <div>
+                <label className="block text-xs font-semibold text-forest-900 font-sans mb-1">
+                  Admin-Issued Activation Token
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={activationToken}
+                  onChange={(e) => setActivationToken(e.target.value)}
+                  placeholder="Paste your activation token from an administrator"
+                  className="w-full bg-forest-50/50 border border-forest-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-900 focus:outline-none focus:border-mint-500 transition-all font-mono"
+                />
+              </div>
+            )}
 
             {/* Password */}
             <div>
@@ -345,10 +385,50 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               disabled={isLoading}
               className="w-full py-3 px-4 rounded-xl bg-forest-900 hover:bg-forest-800 text-white font-display font-semibold text-xs shadow-md flex items-center justify-center space-x-2 transition-all hover:scale-105 disabled:opacity-50"
             >
-              <span>{isLoading ? 'Authenticating...' : authMode === 'login' ? `Sign In as ${role}` : `Register & Enter Workspace`}</span>
+              <span>
+                {isLoading
+                  ? 'Authenticating...'
+                  : authMode === 'login'
+                  ? 'Sign In'
+                  : authMode === 'setup-password'
+                  ? 'Activate & Set Password'
+                  : 'Register Student Account'}
+              </span>
               <ArrowRight className="w-4 h-4 stroke-[2.5]" />
             </button>
           </form>
+
+          <div className="pt-4 border-t border-forest-100 space-y-2">
+            <p className="text-[11px] font-display font-semibold uppercase tracking-wider text-forest-500 text-center">
+              Quick Login (Default Accounts)
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => handleQuickLogin('admin@sece.ac.in', 'Admin@123')}
+                className="py-2 px-3 rounded-xl bg-forest-100 hover:bg-forest-200 text-forest-900 text-xs font-display font-semibold transition-colors disabled:opacity-50"
+              >
+                Admin
+              </button>
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => handleQuickLogin('faculty@sece.ac.in', 'Faculty@123')}
+                className="py-2 px-3 rounded-xl bg-forest-900 hover:bg-forest-800 text-white text-xs font-display font-semibold transition-colors disabled:opacity-50"
+              >
+                Faculty
+              </button>
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => handleQuickLogin('student@sece.ac.in', 'Student@123')}
+                className="py-2 px-3 rounded-xl bg-mint-500 hover:bg-mint-400 text-forest-950 text-xs font-display font-semibold transition-colors disabled:opacity-50"
+              >
+                Student
+              </button>
+            </div>
+          </div>
 
           {/* Quick Preset Buttons */}
           <div className="pt-3 border-t border-forest-100 text-center space-y-2">

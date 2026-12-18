@@ -1,0 +1,1482 @@
+openapi: 3.1.0
+info:
+  title: EvalUI
+  description: Offline-first explainable descriptive-answer evaluation engine
+  version: 1.0.0
+paths:
+  /api/v1/health:
+    get:
+      tags:
+      - Health
+      summary: Check Health
+      operationId: check_health_api_v1_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /api/v1/auth/login:
+    post:
+      tags:
+      - Auth
+      summary: Login
+      operationId: login_api_v1_auth_login_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAuthResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/auth/register:
+    post:
+      tags:
+      - Auth
+      summary: Register
+      operationId: register_api_v1_auth_register_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAuthResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/auth/users:
+    get:
+      tags:
+      - Auth
+      summary: List Users
+      operationId: list_users_api_v1_auth_users_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /api/v1/assignments:
+    post:
+      tags:
+      - Assignments
+      summary: Create Assignment
+      operationId: create_assignment_api_v1_assignments_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignmentCreate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    get:
+      tags:
+      - Assignments
+      summary: List Assignments
+      operationId: list_assignments_api_v1_assignments_get
+      parameters:
+      - name: role
+        in: query
+        required: false
+        schema:
+          type: string
+          default: STUDENT
+          title: Role
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AssignmentResponse'
+                title: Response List Assignments Api V1 Assignments Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/assignments/{assignment_id}:
+    get:
+      tags:
+      - Assignments
+      summary: Get Assignment
+      operationId: get_assignment_api_v1_assignments__assignment_id__get
+      parameters:
+      - name: assignment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Assignment Id
+      - name: role
+        in: query
+        required: false
+        schema:
+          type: string
+          default: STUDENT
+          title: Role
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/submissions/text:
+    post:
+      tags:
+      - Submissions
+      summary: Submit Text
+      operationId: submit_text_api_v1_submissions_text_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextSubmissionCreate'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/submissions/pdf:
+    post:
+      tags:
+      - Submissions
+      summary: Submit Pdf
+      operationId: submit_pdf_api_v1_submissions_pdf_post
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_submit_pdf_api_v1_submissions_pdf_post'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/submissions/image:
+    post:
+      tags:
+      - Submissions
+      summary: Submit Image
+      operationId: submit_image_api_v1_submissions_image_post
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_submit_image_api_v1_submissions_image_post'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/submissions/audio:
+    post:
+      tags:
+      - Submissions
+      summary: Submit Audio
+      operationId: submit_audio_api_v1_submissions_audio_post
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_submit_audio_api_v1_submissions_audio_post'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/submissions/video:
+    post:
+      tags:
+      - Submissions
+      summary: Submit Video
+      operationId: submit_video_api_v1_submissions_video_post
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_submit_video_api_v1_submissions_video_post'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/submissions/ocr/preview:
+    post:
+      tags:
+      - Submissions
+      summary: Preview Ocr
+      description: 'Unified multi-modal preview endpoint: extracts text from an uploaded
+        image,
+
+        PDF, audio, or video file without creating a submission, allowing students
+
+        to review and correct extracted text/transcript before submitting.'
+      operationId: preview_ocr_api_v1_submissions_ocr_preview_post
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_preview_ocr_api_v1_submissions_ocr_preview_post'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/submissions:
+    get:
+      tags:
+      - Submissions
+      summary: List Submissions
+      operationId: list_submissions_api_v1_submissions_get
+      parameters:
+      - name: assignment_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Assignment Id
+      - name: student_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Student Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SubmissionResponse'
+                title: Response List Submissions Api V1 Submissions Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/evaluations/evaluate:
+    post:
+      tags:
+      - Evaluations
+      summary: Trigger Evaluation
+      operationId: trigger_evaluation_api_v1_evaluations_evaluate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluateRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/evaluations:
+    post:
+      tags:
+      - Evaluations
+      summary: Trigger Evaluation
+      operationId: trigger_evaluation_api_v1_evaluations_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    get:
+      tags:
+      - Evaluations
+      summary: List Evaluations
+      operationId: list_evaluations_api_v1_evaluations_get
+      parameters:
+      - name: student_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Student Id
+      - name: assignment_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Assignment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EvaluationResponse'
+                title: Response List Evaluations Api V1 Evaluations Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/evaluations/{evaluation_id}:
+    get:
+      tags:
+      - Evaluations
+      summary: Get Evaluation
+      operationId: get_evaluation_api_v1_evaluations__evaluation_id__get
+      parameters:
+      - name: evaluation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Evaluation Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/evaluations/{evaluation_id}/override:
+    post:
+      tags:
+      - Evaluations
+      summary: Override Criterion Score
+      operationId: override_criterion_score_api_v1_evaluations__evaluation_id__override_post
+      parameters:
+      - name: evaluation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Evaluation Id
+      - name: criterion_evaluation_id
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Criterion Evaluation Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OverrideCreate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/evaluations/{evaluation_id}/report:
+    get:
+      tags:
+      - Evaluations
+      summary: Get Pdf Report
+      operationId: get_pdf_report_api_v1_evaluations__evaluation_id__report_get
+      parameters:
+      - name: evaluation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Evaluation Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /:
+    get:
+      summary: Root
+      operationId: root__get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+components:
+  schemas:
+    AssignmentCreate:
+      properties:
+        title:
+          type: string
+          title: Title
+          description: Assignment title
+        subject:
+          type: string
+          title: Subject
+          description: Subject or course name
+        question:
+          type: string
+          title: Question
+          description: Descriptive question text
+        reference_answer:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reference Answer
+          description: Private model reference answer
+        total_marks:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Total Marks
+          description: Total marks for assignment
+        rubric_criteria:
+          items:
+            $ref: '#/components/schemas/RubricCriterionCreate'
+          type: array
+          minItems: 1
+          title: Rubric Criteria
+          description: List of atomic rubric criteria
+      type: object
+      required:
+      - title
+      - subject
+      - question
+      - total_marks
+      - rubric_criteria
+      title: AssignmentCreate
+    AssignmentResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        title:
+          type: string
+          title: Title
+        subject:
+          type: string
+          title: Subject
+        question:
+          type: string
+          title: Question
+        reference_answer:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reference Answer
+        total_marks:
+          type: number
+          title: Total Marks
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        rubric_criteria:
+          items:
+            $ref: '#/components/schemas/RubricCriterionResponse'
+          type: array
+          title: Rubric Criteria
+      type: object
+      required:
+      - id
+      - title
+      - subject
+      - question
+      - total_marks
+      - created_at
+      - rubric_criteria
+      title: AssignmentResponse
+    Body_preview_ocr_api_v1_submissions_ocr_preview_post:
+      properties:
+        file:
+          type: string
+          format: binary
+          title: File
+        handwritten:
+          type: boolean
+          title: Handwritten
+          default: false
+      type: object
+      required:
+      - file
+      title: Body_preview_ocr_api_v1_submissions_ocr_preview_post
+    Body_submit_audio_api_v1_submissions_audio_post:
+      properties:
+        assignment_id:
+          type: string
+          title: Assignment Id
+        student_id:
+          type: string
+          title: Student Id
+          default: STUDENT_001
+        file:
+          type: string
+          format: binary
+          title: File
+      type: object
+      required:
+      - assignment_id
+      - file
+      title: Body_submit_audio_api_v1_submissions_audio_post
+    Body_submit_image_api_v1_submissions_image_post:
+      properties:
+        assignment_id:
+          type: string
+          title: Assignment Id
+        student_id:
+          type: string
+          title: Student Id
+          default: STUDENT_001
+        handwritten:
+          type: boolean
+          title: Handwritten
+          default: false
+        file:
+          type: string
+          format: binary
+          title: File
+      type: object
+      required:
+      - assignment_id
+      - file
+      title: Body_submit_image_api_v1_submissions_image_post
+    Body_submit_pdf_api_v1_submissions_pdf_post:
+      properties:
+        assignment_id:
+          type: string
+          title: Assignment Id
+        student_id:
+          type: string
+          title: Student Id
+          default: STUDENT_001
+        handwritten:
+          type: boolean
+          title: Handwritten
+          default: false
+        file:
+          type: string
+          format: binary
+          title: File
+      type: object
+      required:
+      - assignment_id
+      - file
+      title: Body_submit_pdf_api_v1_submissions_pdf_post
+    Body_submit_video_api_v1_submissions_video_post:
+      properties:
+        assignment_id:
+          type: string
+          title: Assignment Id
+        student_id:
+          type: string
+          title: Student Id
+          default: STUDENT_001
+        file:
+          type: string
+          format: binary
+          title: File
+      type: object
+      required:
+      - assignment_id
+      - file
+      title: Body_submit_video_api_v1_submissions_video_post
+    ConfidenceSchema:
+      properties:
+        confidence_score:
+          type: number
+          title: Confidence Score
+          default: 1.0
+        confidence_level:
+          type: string
+          title: Confidence Level
+          default: HIGH
+        review_required:
+          type: boolean
+          title: Review Required
+          default: false
+        reasons:
+          items:
+            type: string
+          type: array
+          title: Reasons
+      type: object
+      title: ConfidenceSchema
+    CriterionEvaluationResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        criterion_id:
+          type: string
+          title: Criterion Id
+        description:
+          type: string
+          title: Description
+        criterion_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Criterion Name
+        max_marks:
+          type: number
+          title: Max Marks
+        awarded_marks:
+          type: number
+          title: Awarded Marks
+        semantic_score:
+          type: number
+          title: Semantic Score
+        entailment_score:
+          type: number
+          title: Entailment Score
+        contradiction_probability:
+          type: number
+          title: Contradiction Probability
+        lexical_score:
+          type: number
+          title: Lexical Score
+        evidence_strength:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Evidence Strength
+        status:
+          type: string
+          title: Status
+        evidence:
+          anyOf:
+          - $ref: '#/components/schemas/EvidenceSchema'
+          - type: 'null'
+        supporting_evidence:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Supporting Evidence
+        missing_concepts:
+          items:
+            type: string
+          type: array
+          title: Missing Concepts
+        contradiction_detail:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Contradiction Detail
+        improvement_suggestion:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Improvement Suggestion
+        scoring_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Scoring Reason
+        keyword_stuffing_detected:
+          type: boolean
+          title: Keyword Stuffing Detected
+          default: false
+        feedback:
+          type: string
+          title: Feedback
+        override_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Override Score
+        override_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Override Reason
+      type: object
+      required:
+      - id
+      - criterion_id
+      - description
+      - max_marks
+      - awarded_marks
+      - semantic_score
+      - entailment_score
+      - contradiction_probability
+      - lexical_score
+      - status
+      - feedback
+      title: CriterionEvaluationResponse
+    DuplicateSchema:
+      properties:
+        duplicate_flag:
+          type: boolean
+          title: Duplicate Flag
+          default: false
+        duplicate_type:
+          type: string
+          title: Duplicate Type
+          default: ORIGINAL
+        duplicate_score:
+          type: number
+          title: Duplicate Score
+          default: 0.0
+        matched_submission_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Matched Submission Id
+      type: object
+      title: DuplicateSchema
+    EvaluateRequest:
+      properties:
+        submission_id:
+          type: string
+          title: Submission Id
+          description: ID of submission to evaluate
+      type: object
+      required:
+      - submission_id
+      title: EvaluateRequest
+    EvaluationResponse:
+      properties:
+        evaluation_id:
+          type: string
+          title: Evaluation Id
+        submission_id:
+          type: string
+          title: Submission Id
+        assignment_id:
+          type: string
+          title: Assignment Id
+        assignment_title:
+          type: string
+          title: Assignment Title
+        question:
+          type: string
+          title: Question
+        student_id:
+          type: string
+          title: Student Id
+        student_answer:
+          type: string
+          title: Student Answer
+        total_score:
+          type: number
+          title: Total Score
+        final_score:
+          type: number
+          title: Final Score
+        max_score:
+          type: number
+          title: Max Score
+        percentage:
+          type: number
+          title: Percentage
+        processing_time:
+          type: number
+          title: Processing Time
+        sentences:
+          items:
+            type: object
+          type: array
+          title: Sentences
+        criteria:
+          items:
+            $ref: '#/components/schemas/CriterionEvaluationResponse'
+          type: array
+          title: Criteria
+        diagnostic_summary:
+          type: string
+          title: Diagnostic Summary
+        reliability:
+          anyOf:
+          - $ref: '#/components/schemas/ReliabilitySchema'
+          - type: 'null'
+        duplicate:
+          anyOf:
+          - $ref: '#/components/schemas/DuplicateSchema'
+          - type: 'null'
+        confidence:
+          anyOf:
+          - $ref: '#/components/schemas/ConfidenceSchema'
+          - type: 'null'
+        internal_result:
+          anyOf:
+          - $ref: '#/components/schemas/InternalEvaluationResult'
+          - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - evaluation_id
+      - submission_id
+      - assignment_id
+      - assignment_title
+      - question
+      - student_id
+      - student_answer
+      - total_score
+      - final_score
+      - max_score
+      - percentage
+      - processing_time
+      - sentences
+      - criteria
+      - diagnostic_summary
+      - created_at
+      title: EvaluationResponse
+    EvidenceItem:
+      properties:
+        sentence:
+          type: string
+          title: Sentence
+        support:
+          type: number
+          title: Support
+      type: object
+      required:
+      - sentence
+      - support
+      title: EvidenceItem
+    EvidenceSchema:
+      properties:
+        sentence_id:
+          type: integer
+          title: Sentence Id
+        text:
+          type: string
+          title: Text
+        similarity:
+          type: number
+          title: Similarity
+        entailment:
+          type: number
+          title: Entailment
+        contradiction:
+          type: number
+          title: Contradiction
+        status:
+          type: string
+          title: Status
+      type: object
+      required:
+      - sentence_id
+      - text
+      - similarity
+      - entailment
+      - contradiction
+      - status
+      title: EvidenceSchema
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    InternalConfidence:
+      properties:
+        score:
+          type: number
+          title: Score
+          default: 1.0
+        level:
+          type: string
+          title: Level
+          default: HIGH
+        review_required:
+          type: boolean
+          title: Review Required
+          default: false
+      type: object
+      title: InternalConfidence
+    InternalCriterion:
+      properties:
+        criterion_id:
+          type: string
+          title: Criterion Id
+        max_marks:
+          type: number
+          title: Max Marks
+        awarded_marks:
+          type: number
+          title: Awarded Marks
+        status:
+          type: string
+          title: Status
+        semantic_score:
+          type: number
+          title: Semantic Score
+        concept_coverage:
+          type: number
+          title: Concept Coverage
+        evidence:
+          items:
+            $ref: '#/components/schemas/EvidenceItem'
+          type: array
+          title: Evidence
+        missing_concepts:
+          items:
+            type: string
+          type: array
+          title: Missing Concepts
+        contradiction:
+          type: boolean
+          title: Contradiction
+          default: false
+        feedback:
+          type: string
+          title: Feedback
+      type: object
+      required:
+      - criterion_id
+      - max_marks
+      - awarded_marks
+      - status
+      - semantic_score
+      - concept_coverage
+      - feedback
+      title: InternalCriterion
+    InternalDuplicate:
+      properties:
+        flag:
+          type: boolean
+          title: Flag
+          default: false
+        type:
+          type: string
+          title: Type
+          default: ORIGINAL
+        score:
+          type: number
+          title: Score
+          default: 0.0
+      type: object
+      title: InternalDuplicate
+    InternalEvaluationResult:
+      properties:
+        score:
+          type: number
+          title: Score
+        max_score:
+          type: number
+          title: Max Score
+        reliability:
+          $ref: '#/components/schemas/InternalReliability'
+        criteria:
+          items:
+            $ref: '#/components/schemas/InternalCriterion'
+          type: array
+          title: Criteria
+        duplicate:
+          $ref: '#/components/schemas/InternalDuplicate'
+        confidence:
+          $ref: '#/components/schemas/InternalConfidence'
+      type: object
+      required:
+      - score
+      - max_score
+      - reliability
+      - duplicate
+      - confidence
+      title: InternalEvaluationResult
+    InternalReliability:
+      properties:
+        score:
+          type: number
+          title: Score
+          default: 1.0
+        status:
+          type: string
+          title: Status
+          default: RELIABLE
+        issues:
+          items:
+            type: string
+          type: array
+          title: Issues
+      type: object
+      title: InternalReliability
+    LoginRequest:
+      properties:
+        email:
+          type: string
+          title: Email
+          description: Institutional Email Address
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Password
+        role:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Role
+        department:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Department
+        batch:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Batch
+      type: object
+      required:
+      - email
+      title: LoginRequest
+    OverrideCreate:
+      properties:
+        new_score:
+          type: number
+          minimum: 0.0
+          title: New Score
+          description: New instructor-adjusted score
+        reason:
+          type: string
+          minLength: 3
+          title: Reason
+          description: Reason for score override
+        teacher_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Teacher Id
+          default: TEACHER_001
+      type: object
+      required:
+      - new_score
+      - reason
+      title: OverrideCreate
+    RegisterRequest:
+      properties:
+        name:
+          type: string
+          title: Name
+          description: Full Name
+        email:
+          type: string
+          title: Email
+          description: Institutional Email Address
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Password
+        role:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Role
+          description: STAFF | STUDENT | ORG_ADMIN
+          default: STAFF
+        department:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Department
+          default: CSBS
+        batch:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Batch
+        organization_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Organization Name
+      type: object
+      required:
+      - name
+      - email
+      title: RegisterRequest
+    ReliabilitySchema:
+      properties:
+        score:
+          type: number
+          title: Score
+          default: 1.0
+        status:
+          type: string
+          title: Status
+          default: RELIABLE
+        issues:
+          items:
+            type: string
+          type: array
+          title: Issues
+      type: object
+      title: ReliabilitySchema
+    RubricCriterionCreate:
+      properties:
+        description:
+          type: string
+          title: Description
+          description: Atomic rubric criterion description
+        max_marks:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Max Marks
+          description: Maximum marks for this criterion
+        keywords:
+          items:
+            type: string
+          type: array
+          title: Keywords
+          description: Mandatory concepts/keywords
+        order:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Order
+          default: 0
+      type: object
+      required:
+      - description
+      - max_marks
+      title: RubricCriterionCreate
+    RubricCriterionResponse:
+      properties:
+        description:
+          type: string
+          title: Description
+          description: Atomic rubric criterion description
+        max_marks:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Max Marks
+          description: Maximum marks for this criterion
+        keywords:
+          items:
+            type: string
+          type: array
+          title: Keywords
+          description: Mandatory concepts/keywords
+        order:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Order
+          default: 0
+        id:
+          type: string
+          title: Id
+        assignment_id:
+          type: string
+          title: Assignment Id
+      type: object
+      required:
+      - description
+      - max_marks
+      - id
+      - assignment_id
+      title: RubricCriterionResponse
+    SubmissionResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        assignment_id:
+          type: string
+          title: Assignment Id
+        student_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Student Id
+        input_type:
+          type: string
+          title: Input Type
+        original_filename:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Original Filename
+        content:
+          type: string
+          title: Content
+        submitted_at:
+          type: string
+          format: date-time
+          title: Submitted At
+        ocr_confidence:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Ocr Confidence
+        extraction_status:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Extraction Status
+        extraction_method:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Extraction Method
+        extraction_time:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Extraction Time
+        warnings:
+          items:
+            type: string
+          type: array
+          title: Warnings
+          default: []
+        language:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Language
+        segments:
+          items:
+            type: object
+          type: array
+          title: Segments
+          default: []
+      type: object
+      required:
+      - id
+      - assignment_id
+      - student_id
+      - input_type
+      - original_filename
+      - content
+      - submitted_at
+      title: SubmissionResponse
+    TextSubmissionCreate:
+      properties:
+        assignment_id:
+          type: string
+          title: Assignment Id
+          description: Target assignment ID
+        student_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Student Id
+          description: Student ID or Name
+          default: STUDENT_001
+        content:
+          type: string
+          minLength: 1
+          title: Content
+          description: Student descriptive answer text
+      type: object
+      required:
+      - assignment_id
+      - content
+      title: TextSubmissionCreate
+    UserAuthResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        email:
+          type: string
+          title: Email
+        role:
+          type: string
+          title: Role
+        organization_id:
+          type: string
+          title: Organization Id
+        organization_name:
+          type: string
+          title: Organization Name
+        organization_code:
+          type: string
+          title: Organization Code
+        department:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Department
+        batch:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Batch
+      type: object
+      required:
+      - id
+      - name
+      - email
+      - role
+      - organization_id
+      - organization_name
+      - organization_code
+      title: UserAuthResponse
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError

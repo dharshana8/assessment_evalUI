@@ -103,11 +103,17 @@ class ScoringEngine:
             lexical_score=lexical_score
         )
 
-        # Requirement 6: Strong entailment or high hybrid score grants full credit
+        # Scoring logic according to priority:
+        # 1. Contradiction -> 0 marks
+        # 2. Strong Evidence / Entailment -> ENTAILED (full credit)
+        # 3. Partial evidence -> PARTIAL (discretized partial credit)
+        # 4. Low signal -> UNSUPPORTED (0 marks)
+
         is_entailed = (
-            entailment_score >= 0.70 or
-            (entailment_score >= 0.50 and semantic_score >= 0.40) or
-            raw_norm >= 0.65
+            entailment_score >= 0.60 or
+            (entailment_score >= 0.30 and semantic_score >= 0.50) or
+            (semantic_score >= 0.65 and lexical_score >= 0.50) or
+            raw_norm >= 0.55
         )
 
         if is_entailed:
@@ -117,11 +123,14 @@ class ScoringEngine:
                 f"Full credit ({awarded}/{max_marks}) awarded. Strong entailment ({entailment_score:.2f}) and "
                 f"semantic similarity ({semantic_score:.2f}) confirm criterion requirement."
             )
-        elif raw_norm >= 0.30 or entailment_score >= 0.30 or semantic_score >= 0.35:
+        elif raw_norm >= 0.30 or entailment_score >= 0.25 or semantic_score >= 0.40:
             status = "PARTIAL"
             awarded = ScoringEngine.discretize_marks(raw_norm, max_marks)
             if awarded <= 0.0:
                 awarded = round(0.5 * max_marks * 2.0) / 2.0  # At least partial credit for valid partial signal
+            # If partial credit band rounded up to max_marks, cap it at less than max_marks for PARTIAL status
+            if awarded >= max_marks:
+                awarded = max(0.5, max_marks - 0.5)
             reason = (
                 f"Partial credit ({awarded}/{max_marks}) awarded based on hybrid evidence score ({raw_norm:.2f}). "
                 f"Evidence strength is {evidence_strength:.2f} with concept coverage {lexical_score:.2f}."

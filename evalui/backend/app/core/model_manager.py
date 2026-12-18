@@ -156,4 +156,25 @@ class ModelManager:
             pass
 
 
+    def unload_optional_models(self) -> None:
+        """Explicitly unload lazy multi-modal models (TrOCR / Faster-Whisper) to free RAM."""
+        try:
+            from app.services.handwriting_ocr_service import HandwritingOCRService
+            HandwritingOCRService._processor = None
+            HandwritingOCRService._model = None
+        except Exception:
+            pass
+        try:
+            from app.services.audio_service import AudioService
+            AudioService._model = None
+        except Exception:
+            pass
+        gc.collect()
+        logger.info("Unloaded optional multi-modal models and ran garbage collection.")
+
+    def cleanup_memory(self) -> None:
+        """Run explicit garbage collection after heavy inference."""
+        gc.collect()
+
+
 model_manager = ModelManager()

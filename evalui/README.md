@@ -136,7 +136,11 @@ Interactive OpenAPI documentation is available at `http://localhost:8000/docs`:
 - `POST /api/v1/assignments`
 - `GET /api/v1/assignments/{id}`
 - `POST /api/v1/submissions/text`
-- `POST /api/v1/submissions/pdf`
+- `POST /api/v1/submissions/pdf` (supports digital PDFs + local Tesseract OCR fallback for scanned PDFs)
+- `POST /api/v1/submissions/image` (supports JPG, JPEG, PNG, BMP, TIFF, WEBP with OpenCV + Tesseract / TrOCR)
+- `POST /api/v1/submissions/audio` (supports WAV, MP3, M4A, OGG, FLAC, WEBM with local Faster-Whisper INT8)
+- `POST /api/v1/submissions/video` (supports MP4, MOV, AVI, MKV, WEBM with FFmpeg audio extraction + Faster-Whisper INT8)
+- `POST /api/v1/submissions/ocr/preview` (extract & review OCR, audio, or video transcript before submission)
 - `POST /api/v1/evaluate`
 - `GET /api/v1/evaluations/{id}`
 - `POST /api/v1/evaluations/{id}/override`

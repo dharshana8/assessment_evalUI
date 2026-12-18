@@ -7,6 +7,7 @@ from app.database.database import get_db
 from app.models.db_models import Submission, Assignment, Evaluation, CriterionEvaluation, TeacherOverride
 from app.schemas.evaluation import EvaluationResponse, OverrideCreate, CriterionEvaluationResponse, ReliabilitySchema, DuplicateSchema, ConfidenceSchema, InternalEvaluationResult, build_internal_evaluation_result
 from app.core.model_manager import model_manager
+from app.core.security import get_current_user, require_roles
 from app.services.evaluation_engine import EvaluationEngine
 from app.services.duplicate_engine import DuplicateEngine
 from app.services.confidence_engine import ConfidenceEngine
@@ -14,14 +15,18 @@ from app.services.report_service import ReportService
 from app.services.text_processor import TextProcessor
 from app.services.feedback_engine import FeedbackEngine
 
-router = APIRouter(prefix="/evaluations", tags=["Evaluations"])
+router = APIRouter(prefix="/evaluations", tags=["Evaluations"], dependencies=[Depends(get_current_user)])
 
 class EvaluateRequest(BaseModel):
     submission_id: str = Field(..., description="ID of submission to evaluate")
 
 @router.post("", response_model=EvaluationResponse)
 @router.post("/evaluate", response_model=EvaluationResponse)
-def trigger_evaluation(payload: EvaluateRequest, db: Session = Depends(get_db)):
+def trigger_evaluation(
+    payload: EvaluateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
     if not model_manager.is_ready():
         raise HTTPException(
             status_code=503, 
@@ -141,16 +146,25 @@ def trigger_evaluation(payload: EvaluateRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(db_eval)
 
-    return get_evaluation(db_eval.id, db)
+    return get_evaluation(db_eval.id, db, current_user)
 
 @router.get("/{evaluation_id}", response_model=EvaluationResponse)
-def get_evaluation(evaluation_id: str, db: Session = Depends(get_db)):
+def get_evaluation(
+    evaluation_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
     db_eval = db.query(Evaluation).filter(Evaluation.id == evaluation_id).first()
     if not db_eval:
         raise HTTPException(status_code=404, detail="Evaluation not found")
 
     submission = db_eval.submission
     assignment = submission.assignment
+
+    if current_user.role == "STUDENT" and submission.student_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to view this evaluation.")
+    if current_user.role in ("STAFF", "INSTRUCTOR") and assignment.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to view this evaluation.")
 
     sentences = TextProcessor.segment_sentences(submission.content)
 
@@ -303,7 +317,8 @@ def override_criterion_score(
     evaluation_id: str,
     criterion_evaluation_id: str,
     payload: OverrideCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("PLATFORM_ADMIN", "ORG_ADMIN", "STAFF", "INSTRUCTOR")),
 ):
     c_eval = db.query(CriterionEvaluation).filter(
         CriterionEvaluation.id == criterion_evaluation_id,
@@ -323,11 +338,15 @@ def override_criterion_score(
     db.add(override)
     db.commit()
 
-    return get_evaluation(evaluation_id, db)
+    return get_evaluation(evaluation_id, db, current_user)
 
 @router.get("/{evaluation_id}/report")
-def get_pdf_report(evaluation_id: str, db: Session = Depends(get_db)):
-    eval_resp = get_evaluation(evaluation_id, db)
+def get_pdf_report(
+    evaluation_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    eval_resp = get_evaluation(evaluation_id, db, current_user)
     eval_dict = eval_resp.model_dump()
     
     pdf_bytes = ReportService.generate_evaluation_pdf(eval_dict)
@@ -345,10 +364,16 @@ from typing import Optional
 def list_evaluations(
     student_id: Optional[str] = None,
     assignment_id: Optional[str] = None,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
     query = db.query(Evaluation).join(Submission)
-    if student_id:
+    if current_user.role == "STUDENT":
+        query = query.filter(Submission.student_id == current_user.id)
+    elif current_user.role in ("STAFF", "INSTRUCTOR"):
+        query = query.join(Assignment).filter(Assignment.created_by == current_user.id)
+
+    if student_id and current_user.role != "STUDENT":
         query = query.filter(Submission.student_id == student_id)
     if assignment_id:
         query = query.filter(Submission.assignment_id == assignment_id)
@@ -356,7 +381,7 @@ def list_evaluations(
     results = []
     for e in evals:
         try:
-            results.append(get_evaluation(e.id, db))
+            results.append(get_evaluation(e.id, db, current_user))
         except Exception:
             pass
     return results

@@ -3,16 +3,67 @@ import { Assignment, EvaluationResultData } from '../types/evaluation';
 
 const API_BASE = '/api/v1';
 
+axios.defaults.withCredentials = true;
+
+const getCookie = (name: string): string | null => {
+  const match = document.cookie.match(new RegExp(`(^| )${name}=([^;]+)`));
+  return match ? decodeURIComponent(match[2]) : null;
+};
+
+axios.interceptors.request.use((config) => {
+  const method = (config.method || 'get').toLowerCase();
+  if (['post', 'put', 'patch', 'delete'].includes(method)) {
+    const csrfToken = getCookie('evalui_csrf_token');
+    if (csrfToken && config.headers) {
+      config.headers['X-CSRF-Token'] = csrfToken;
+    }
+  }
+  return config;
+});
+
+axios.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error?.response?.status === 401 && !error?.config?.url?.includes('/auth/login')) {
+      localStorage.removeItem('evalui_user');
+      window.dispatchEvent(new Event('evalui:unauthorized'));
+    }
+    return Promise.reject(error);
+  }
+);
+
 export const api = {
-  login: async (email: string, role?: string, department?: string, batch?: string) => {
-    const res = await axios.post(`${API_BASE}/auth/login`, { email, role, department, batch });
+  login: async (email: string, password: string) => {
+    const res = await axios.post(`${API_BASE}/auth/login`, { email, password });
     return res.data;
+  },
+
+  getMe: async () => {
+    const res = await axios.get(`${API_BASE}/auth/me`);
+    return res.data;
+  },
+
+  setupPassword: async (email: string, activation_token: string, password: string) => {
+    const res = await axios.post(`${API_BASE}/auth/setup-password`, {
+      email,
+      activation_token,
+      password,
+    });
+    return res.data;
+  },
+
+  logout: async () => {
+    try {
+      await axios.post(`${API_BASE}/auth/logout`);
+    } catch {
+      // Ignore network errors on logout
+    }
   },
 
   register: async (payload: {
     name: string;
     email: string;
-    role?: string;
+    password: string;
     department?: string;
     batch?: string;
     organization_name?: string;
@@ -67,6 +118,41 @@ export const api = {
     return res.data;
   },
 
+  submitImage: async (formData: FormData) => {
+    const res = await axios.post(`${API_BASE}/submissions/image`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+    return res.data;
+  },
+
+  submitAudio: async (formData: FormData) => {
+    const res = await axios.post(`${API_BASE}/submissions/audio`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+    return res.data;
+  },
+
+  submitVideo: async (formData: FormData) => {
+    const res = await axios.post(`${API_BASE}/submissions/video`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+    return res.data;
+  },
+
+  previewOcr: async (formData: FormData): Promise<{
+    text: string;
+    confidence: number;
+    status: string;
+    warnings: string[];
+    input_type: string;
+    segments?: { start: number; end: number; text: string }[];
+  }> => {
+    const res = await axios.post(`${API_BASE}/submissions/ocr/preview`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+    return res.data;
+  },
+
   triggerEvaluation: async (submission_id: string): Promise<EvaluationResultData> => {
     const res = await axios.post(`${API_BASE}/evaluations`, { submission_id });
     return res.data;
@@ -107,5 +193,78 @@ export const api = {
 
   getReportPdfUrl: (evaluation_id: string) => {
     return `${API_BASE}/evaluations/${evaluation_id}/report`;
-  }
+  },
+
+  verifyReliability: async (payload: {
+    response_text: string;
+    source_context?: string[];
+  }) => {
+    const res = await axios.post(`${API_BASE}/verify`, payload);
+    return res.data;
+  },
+
+  uploadReferencePdf: async (subject: string, file: File) => {
+    const formData = new FormData();
+    formData.append('subject', subject);
+    formData.append('file', file);
+    const res = await axios.post(`${API_BASE}/references/upload`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return res.data;
+  },
+
+  listReferenceDocuments: async () => {
+    const res = await axios.get(`${API_BASE}/references`);
+    return res.data;
+  },
+
+  deleteReferenceDocument: async (docId: string) => {
+    const res = await axios.delete(`${API_BASE}/references/${docId}`);
+    return res.data;
+  },
+
+  getFacultyDashboardSummary: async () => {
+    const res = await axios.get(`${API_BASE}/faculty/dashboard-summary`);
+    return res.data;
+  },
+
+  createFacultyAssessment: async (payload: {
+    title: string;
+    subject: string;
+    instructions?: string;
+    questions: { question_text: string; reference_answer: string; max_marks: number; topic?: string }[];
+  }) => {
+    const res = await axios.post(`${API_BASE}/faculty/assessments`, payload);
+    return res.data;
+  },
+
+  listFacultyAssessments: async () => {
+    const res = await axios.get(`${API_BASE}/faculty/assessments`);
+    return res.data;
+  },
+
+  verifyFacultyQuestion: async (questionId: string) => {
+    const res = await axios.post(`${API_BASE}/faculty/questions/${questionId}/verify`);
+    return res.data;
+  },
+
+  editFacultyQuestion: async (questionId: string, reference_answer: string) => {
+    const res = await axios.put(`${API_BASE}/faculty/questions/${questionId}`, { reference_answer });
+    return res.data;
+  },
+
+  reviewFacultyQuestion: async (questionId: string, action: 'APPROVE' | 'REJECT') => {
+    const res = await axios.post(`${API_BASE}/faculty/questions/${questionId}/review`, { action });
+    return res.data;
+  },
+
+  publishFacultyAssessment: async (assignmentId: string) => {
+    const res = await axios.post(`${API_BASE}/faculty/assessments/${assignmentId}/publish`);
+    return res.data;
+  },
+
+  getFacultyVerificationHistory: async () => {
+    const res = await axios.get(`${API_BASE}/faculty/verification-history`);
+    return res.data;
+  },
 };

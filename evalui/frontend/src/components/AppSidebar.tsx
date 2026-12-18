@@ -42,6 +42,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
         { id: 'users', label: 'Users', icon: Users },
         { id: 'assignments', label: 'Assignments', icon: BookOpen },
+        { id: 'faculty-workspace', label: 'Faculty Workspace', icon: FileText },
         { id: 'settings', label: 'System Monitoring', icon: Settings },
         { id: 'reports', label: 'Reports', icon: BarChart3 },
         { id: 'profile', label: 'Settings', icon: UserIcon },
@@ -64,7 +65,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { id: 'assignments', label: 'Assignments', icon: BookOpen },
       { id: 'create-assignment', label: 'Create Assignment', icon: PlusCircle },
+      { id: 'faculty-workspace', label: 'Faculty Workspace', icon: FileText },
       { id: 'evaluations', label: 'Submissions & Evaluations', icon: Send },
+      { id: 'reliability-inspector', label: 'AI Reliability Inspector', icon: ShieldCheck },
       { id: 'reports', label: 'Reports', icon: BarChart3 },
       { id: 'profile', label: 'Profile & Settings', icon: Settings },
     ];

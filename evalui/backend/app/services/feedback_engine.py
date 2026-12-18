@@ -7,21 +7,48 @@ class FeedbackEngine:
     def detect_keyword_stuffing(
         lexical_score: float,
         semantic_score: float,
-        entailment_score: float
+        entailment_score: float,
+        sentence_text: str = ""
     ) -> bool:
         """
-        Detect possible keyword stuffing:
-        High lexical keyword coverage (>=0.70) but weak NLI entailment (<0.20).
-        Coherent statements with strong entailment (>=0.40) or solid semantic+entailment support are NEVER flagged.
+        Detect keyword stuffing:
+        Must have high keyword presence (lexical_score >= 0.70).
+        If the text is an ungrammatical list or repetitive term string with low entailment/semantic support, flag as keyword stuffing.
+        If the sentence is a grammatically coherent sentence with verbs and proper structure, it is NOT keyword stuffing.
         """
-        high_keywords = lexical_score >= settings.KEYWORD_STUFFING_LEXICAL_MIN
-
-        # Coherent statements with high entailment support are NEVER keyword stuffing
-        if entailment_score >= 0.40 or (entailment_score >= 0.25 and semantic_score >= 0.55):
+        if lexical_score < settings.KEYWORD_STUFFING_LEXICAL_MIN:
             return False
 
-        # Flag keyword stuffing when high keywords are present without meaningful NLI entailment
-        return bool(high_keywords and entailment_score < 0.20)
+        # Check linguistic coherence first when sentence_text is available:
+        # An ungrammatical, repetitive keyword list (no verbs + low unique-word ratio)
+        # is keyword stuffing even if bag-of-words semantic similarity is high.
+        if sentence_text:
+            words = [w.strip(".,!?;:\"'()[]{}").lower() for w in sentence_text.split() if w.strip()]
+            unique_words = set(words)
+            repetition_ratio = len(unique_words) / len(words) if words else 1.0
+            has_verbs = any(
+                w.endswith(('ed', 'ing')) or w in {
+                    'is', 'are', 'was', 'were', 'be', 'been', 'has', 'have', 'had',
+                    'does', 'do', 'did', 'can', 'could', 'may', 'might', 'will', 'would',
+                    'uses', 'use', 'establishes', 'establish', 'sends', 'send',
+                    'responds', 'respond', 'completes', 'complete', 'converts', 'convert',
+                    'transforms', 'transform', 'acknowledges', 'acknowledge', 'begins', 'begin'
+                }
+                for w in words
+            )
+
+            if not has_verbs and repetition_ratio < 0.75:
+                return True
+
+            if len(words) >= 6 and has_verbs and (entailment_score >= 0.25 or semantic_score >= 0.45):
+                return False
+
+        # If strong entailment (>=0.40) or strong semantic support (>=0.55), NOT keyword stuffing
+        if entailment_score >= 0.40 or semantic_score >= 0.55 or (entailment_score >= 0.25 and semantic_score >= 0.45):
+            return False
+
+        return True
+
 
     @staticmethod
     def generate_criterion_feedback_data(

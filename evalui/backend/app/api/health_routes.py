@@ -1,6 +1,8 @@
 from fastapi import APIRouter
 from app.core.config import settings
 from app.core.model_manager import model_manager
+from app.core.resource_monitor import resource_monitor
+from app.services.parser_service import ParserService
 
 router = APIRouter(prefix="/health", tags=["Health"])
 
@@ -27,6 +29,7 @@ def check_health():
             "embedder": model_manager.semantic_model is not None,
             "nli": model_manager.nli_model is not None
         },
+        "ocr_status": ParserService.check_tesseract_available(),
         "offline_mode": True,
         "execution": "Local CPU",
         "external_apis": "None",
@@ -34,5 +37,6 @@ def check_health():
         "db_type": settings.DB_TYPE,
         "load_times": model_manager.load_times,
         "nli_label_mapping": model_manager.nli_label_mapping,
+        "resource_usage": resource_monitor.get_snapshot(),
         "error_detail": model_manager.error_message
     }
