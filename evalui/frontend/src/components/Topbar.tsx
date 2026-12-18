@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, Bell, Cpu, ChevronDown, CheckCircle2, Clock, LogOut } from 'lucide-react';
+import { Menu, Cpu, LogOut } from 'lucide-react';
 import { User } from '../types/auth';
 import { AiEngineStatusModal } from './AiEngineStatusModal';
 
@@ -25,25 +25,11 @@ export const Topbar: React.FC<TopbarProps> = ({ user, healthStatus, onLogout }) 
 
   return (
     <>
-      <header className="h-16 bg-white border-b border-forest-100 px-6 flex items-center justify-between sticky top-0 z-20 shadow-sm">
+      <header className="min-h-20 bg-white border-b border-[#dbe7e4] px-4 md:px-8 flex items-center justify-between gap-4 sticky top-0 z-20">
         
+        <label htmlFor="mobile-nav-toggle" className="lg:hidden inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border border-[#c8d9d5] text-[#173e45]" aria-label="Open menu"><Menu className="w-5 h-5" /></label>
+        <div className="min-w-0 flex-1"><p className="text-[11px] font-bold uppercase tracking-[.18em] text-[#087d82]">EvalUI workspace</p><p className="truncate font-display text-lg font-bold text-[#10283d]">{user?.role === 'STUDENT' ? 'Your learning dashboard' : 'Faculty workspace'}</p></div>
         {/* Search Bar */}
-        <div className="relative max-w-md w-full">
-          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-forest-400">
-            <Search className="w-4 h-4" />
-          </div>
-          <input
-            type="text"
-            placeholder="Search assignments, submissions, students..."
-            className="w-full pl-10 pr-16 py-2 bg-forest-50/50 border border-forest-200/80 rounded-xl text-xs text-forest-900 placeholder-forest-400 focus:outline-none focus:border-mint-500 focus:bg-white transition-all font-sans"
-          />
-          <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-forest-100 text-forest-700 border border-forest-200">
-              Ctrl + K
-            </span>
-          </div>
-        </div>
-
         {/* Right Controls */}
         <div className="flex items-center space-x-4">
           
@@ -62,16 +48,6 @@ export const Topbar: React.FC<TopbarProps> = ({ user, healthStatus, onLogout }) 
               {isReady ? '🟢 Local AI Engine Ready' : '🟡 AI Engine Initializing'}
             </span>
           </button>
-
-          {/* Notifications Icon */}
-          <div className="relative">
-            <button className="p-2 rounded-xl text-forest-700 hover:bg-forest-50 border border-forest-100 transition-colors">
-              <Bell className="w-5 h-5" />
-            </button>
-            <span className="absolute -top-1 -right-1 w-4 h-4 bg-rose-500 text-white rounded-full text-[9px] font-bold flex items-center justify-center border-2 border-white">
-              3
-            </span>
-          </div>
 
           {/* User Profile & Logout Pill */}
           <div className="flex items-center space-x-3 pl-2 border-l border-forest-100">

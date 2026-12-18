@@ -149,5 +149,6 @@ export const ScoreSummary: React.FC<ScoreSummaryProps> = ({ data, isStudentView 
       </div>
 
     </div>
+    </div>
   );
 };

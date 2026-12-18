@@ -1,11 +1,11 @@
 import json
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from app.database.database import get_db
-from app.models.db_models import Submission, Assignment, Evaluation, CriterionEvaluation, TeacherOverride
-from app.schemas.evaluation import EvaluationResponse, OverrideCreate, CriterionEvaluationResponse, ReliabilitySchema, DuplicateSchema, ConfidenceSchema, InternalEvaluationResult, build_internal_evaluation_result
+from app.models.db_models import AssessmentQuestion, Submission, Assignment, Evaluation, CriterionEvaluation, TeacherOverride, User
+from app.schemas.evaluation import EvaluationResponse, SourceProvenance, OverrideCreate, CriterionEvaluationResponse, ReliabilitySchema, DuplicateSchema, ConfidenceSchema, InternalEvaluationResult, build_internal_evaluation_result
 from app.core.model_manager import model_manager
 from app.core.security import get_current_user, require_roles
 from app.services.evaluation_engine import EvaluationEngine
@@ -41,14 +41,29 @@ def trigger_evaluation(
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found")
 
+    if current_user.role == "STUDENT" and submission.student_id != current_user.id:
+        raise HTTPException(403, "Cannot evaluate another student's submission")
+    if current_user.role in ("STAFF", "INSTRUCTOR") and assignment.created_by != current_user.id:
+        raise HTTPException(403, "Assignment belongs to another instructor")
+
     # Clean existing evaluation if re-evaluating this exact submission
     existing_evals = db.query(Evaluation).filter(Evaluation.submission_id == submission.id).all()
+    if existing_evals and (current_user.role == "STUDENT" or any(
+        criterion.teacher_overrides for evaluation in existing_evals
+        for criterion in evaluation.criterion_evaluations
+    )):
+        return get_evaluation(existing_evals[0].id, db, current_user)
     for old_e in existing_evals:
         db.delete(old_e)
     if existing_evals:
         db.flush()
 
     # Format criteria for evaluation engine
+    # Faculty workflow creates questions and criteria in the same order.
+    # Keep private answer keys out of student-facing criterion descriptions.
+    questions = (db.query(AssessmentQuestion)
+                 .filter(AssessmentQuestion.assignment_id == assignment.id)
+                 .order_by(AssessmentQuestion.created_at, AssessmentQuestion.id).all())
     rubric_list = []
     for c in assignment.rubric_criteria:
         try:
@@ -56,9 +71,14 @@ def trigger_evaluation(
         except Exception:
             kws = [k.strip() for k in str(c.keywords).split(",") if k.strip()]
         
+        target = c.description
+        if questions:
+            if not 0 <= c.order < len(questions) or questions[c.order].question_text != c.description:
+                raise HTTPException(409, "Question and rubric order disagree. Review the assessment.")
+            target = questions[c.order].reference_answer
         rubric_list.append({
             "id": c.id,
-            "description": c.description,
+            "description": target,
             "max_marks": c.max_marks,
             "keywords": kws
         })
@@ -147,6 +167,85 @@ def trigger_evaluation(
     db.refresh(db_eval)
 
     return get_evaluation(db_eval.id, db, current_user)
+
+@router.get("/leaderboard")
+def get_leaderboard(
+    assignment_id: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Rank students based on their latest evaluated assignment marks."""
+    sub_query = db.query(Submission)
+    if assignment_id:
+        sub_query = sub_query.filter(Submission.assignment_id == assignment_id)
+    submissions = sub_query.all()
+    if not submissions:
+        return []
+
+    sub_map = {s.id: s for s in submissions}
+    sub_ids = list(sub_map.keys())
+    evals = (
+        db.query(Evaluation)
+        .filter(Evaluation.submission_id.in_(sub_ids))
+        .order_by(Evaluation.created_at.desc())
+        .all()
+    )
+
+    # Keep latest evaluation per (student_id, assignment_id)
+    latest_by_student_asm: Dict[tuple, Evaluation] = {}
+    for ev in evals:
+        sub = sub_map.get(ev.submission_id)
+        if not sub or not sub.student_id:
+            continue
+        key = (sub.student_id, sub.assignment_id)
+        if key not in latest_by_student_asm:
+            latest_by_student_asm[key] = ev
+
+    if not latest_by_student_asm:
+        return []
+
+    student_ids = list({k[0] for k in latest_by_student_asm.keys()})
+    users = db.query(User).filter(User.id.in_(student_ids)).all()
+    user_map = {u.id: u for u in users}
+
+    # Aggregate marks per student
+    agg: Dict[str, Dict[str, Any]] = {}
+    for (student_id, _asm_id), ev in latest_by_student_asm.items():
+        u = user_map.get(student_id)
+        if not u:
+            continue
+        if student_id not in agg:
+            from app.api.auth_routes import _parse_identity
+            meta = _parse_identity(u.email, u.role)
+            agg[student_id] = {
+                "student_id": student_id,
+                "student_name": u.name,
+                "student_email": u.email,
+                "department": meta.get("department") or "General",
+                "batch": meta.get("batch"),
+                "organization_code": meta.get("organization_code"),
+                "assignments_completed": 0,
+                "total_awarded": 0.0,
+                "total_max": 0.0,
+            }
+        agg[student_id]["assignments_completed"] += 1
+        agg[student_id]["total_awarded"] += float(ev.total_score or 0.0)
+        agg[student_id]["total_max"] += float(ev.max_score or 0.0)
+
+    board = []
+    for item in agg.values():
+        tmax = item["total_max"]
+        pct = round((item["total_awarded"] / tmax) * 100, 1) if tmax > 0 else 0.0
+        item["total_awarded"] = round(item["total_awarded"], 2)
+        item["total_max"] = round(tmax, 2)
+        item["average_percentage"] = pct
+        board.append(item)
+
+    board.sort(key=lambda x: (x["average_percentage"], x["total_awarded"], x["assignments_completed"]), reverse=True)
+    for idx, row in enumerate(board, start=1):
+        row["rank"] = idx
+    return board
+
 
 @router.get("/{evaluation_id}", response_model=EvaluationResponse)
 def get_evaluation(
@@ -289,6 +388,23 @@ def get_evaluation(
     }
     internal_res = build_internal_evaluation_result(eval_data_for_internal, dup_schema.model_dump())
 
+    source_provenance = []
+    verified_questions = (db.query(AssessmentQuestion)
+                          .filter(AssessmentQuestion.assignment_id == assignment.id)
+                          .order_by(AssessmentQuestion.created_at, AssessmentQuestion.id).all())
+    for criterion in assignment.rubric_criteria:
+        question = verified_questions[criterion.order] if criterion.order is not None and 0 <= criterion.order < len(verified_questions) else None
+        if question is None:
+            continue
+        report = json.loads(question.latest_verification_json) if question.latest_verification_json else {}
+        citations = report.get("source_citations", [])
+        source_provenance.append(SourceProvenance(
+            criterion_id=criterion.id,
+            verification_status=question.verification_status,
+            source_documents=sorted({c["document_name"] for c in citations if c.get("document_name")}),
+            cited_pages=sorted({f"{c['document_name']} p. {c['page_number']}" for c in citations if c.get("document_name") and c.get("page_number")}),
+        ))
+
     return EvaluationResponse(
         evaluation_id=db_eval.id,
         submission_id=submission.id,
@@ -304,6 +420,7 @@ def get_evaluation(
         processing_time=db_eval.processing_time,
         sentences=sentences,
         criteria=criteria_responses,
+        source_provenance=source_provenance,
         diagnostic_summary=db_eval.diagnostic_summary or "",
         reliability=rel_schema,
         duplicate=dup_schema,
@@ -328,12 +445,18 @@ def override_criterion_score(
     if not c_eval:
         raise HTTPException(status_code=404, detail="Criterion evaluation record not found")
 
+    owner = c_eval.evaluation.submission.assignment.created_by
+    if current_user.role in ("STAFF", "INSTRUCTOR") and owner != current_user.id:
+        raise HTTPException(403, "Only the assigned instructor may change this score")
+    if not 0 <= payload.new_score <= c_eval.rubric_criterion.max_marks:
+        raise HTTPException(422, "Score outside criterion range")
+
     override = TeacherOverride(
         criterion_evaluation_id=c_eval.id,
         original_score=c_eval.awarded_marks,
         new_score=payload.new_score,
         reason=payload.reason,
-        teacher_id=payload.teacher_id or "TEACHER_001"
+        teacher_id=current_user.id
     )
     db.add(override)
     db.commit()
@@ -367,17 +490,31 @@ def list_evaluations(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    query = db.query(Evaluation).join(Submission)
+    sub_query = db.query(Submission)
     if current_user.role == "STUDENT":
-        query = query.filter(Submission.student_id == current_user.id)
+        sub_query = sub_query.filter(Submission.student_id == current_user.id)
     elif current_user.role in ("STAFF", "INSTRUCTOR"):
-        query = query.join(Assignment).filter(Assignment.created_by == current_user.id)
+        owned_asm_ids = [
+            a.id for a in db.query(Assignment).filter(Assignment.created_by == current_user.id).all()
+        ]
+        if not owned_asm_ids:
+            return []
+        sub_query = sub_query.filter(Submission.assignment_id.in_(owned_asm_ids))
 
     if student_id and current_user.role != "STUDENT":
-        query = query.filter(Submission.student_id == student_id)
+        sub_query = sub_query.filter(Submission.student_id == student_id)
     if assignment_id:
-        query = query.filter(Submission.assignment_id == assignment_id)
-    evals = query.order_by(Evaluation.created_at.desc()).all()
+        sub_query = sub_query.filter(Submission.assignment_id == assignment_id)
+
+    matching_sub_ids = [s.id for s in sub_query.all()]
+    if not matching_sub_ids:
+        return []
+    evals = (
+        db.query(Evaluation)
+        .filter(Evaluation.submission_id.in_(matching_sub_ids))
+        .order_by(Evaluation.created_at.desc())
+        .all()
+    )
     results = []
     for e in evals:
         try:

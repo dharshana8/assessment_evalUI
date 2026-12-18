@@ -15,7 +15,8 @@ import {
   User as UserIcon,
   ShieldCheck,
   Zap,
-  GraduationCap
+  GraduationCap,
+  Trophy
 } from 'lucide-react';
 import { User, UserRole } from '../types/auth';
 
@@ -39,13 +40,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   const getNavItems = () => {
     if (role === 'ORG_ADMIN' || role === 'PLATFORM_ADMIN') {
       return [
-        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-        { id: 'users', label: 'Users', icon: Users },
-        { id: 'assignments', label: 'Assignments', icon: BookOpen },
-        { id: 'faculty-workspace', label: 'Faculty Workspace', icon: FileText },
-        { id: 'settings', label: 'System Monitoring', icon: Settings },
-        { id: 'reports', label: 'Reports', icon: BarChart3 },
-        { id: 'profile', label: 'Settings', icon: UserIcon },
+        { id: 'dashboard', label: 'Platform Overview', icon: LayoutDashboard },
+        { id: 'users', label: 'Users & Login Support', icon: Users },
+        { id: 'reports', label: 'College Analytics', icon: BarChart3 },
+        { id: 'settings', label: 'Organization & AI Rules', icon: Settings },
       ];
     }
 
@@ -55,8 +53,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         { id: 'my-assignments', label: 'Assignments', icon: BookOpen },
         { id: 'submissions', label: 'My Submissions', icon: Send },
         { id: 'results', label: 'Results', icon: CheckSquare },
+        { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
         { id: 'profile', label: 'Profile', icon: UserIcon },
-        { id: 'settings', label: 'Settings', icon: Settings },
       ];
     }
 
@@ -67,16 +65,17 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       { id: 'create-assignment', label: 'Create Assignment', icon: PlusCircle },
       { id: 'faculty-workspace', label: 'Faculty Workspace', icon: FileText },
       { id: 'evaluations', label: 'Submissions & Evaluations', icon: Send },
-      { id: 'reliability-inspector', label: 'AI Reliability Inspector', icon: ShieldCheck },
+      { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
+      { id: 'reliability-inspector', label: 'Evidence Gap Lab', icon: ShieldCheck },
       { id: 'reports', label: 'Reports', icon: BarChart3 },
-      { id: 'profile', label: 'Profile & Settings', icon: Settings },
+      { id: 'profile', label: 'Profile', icon: UserIcon },
     ];
   };
 
   const navItems = getNavItems();
 
   return (
-    <aside className="w-64 bg-forest-900 text-white flex flex-col justify-between h-screen sticky top-0 z-30 shadow-2xl flex-shrink-0 select-none">
+    <aside className="fixed inset-y-0 left-0 z-40 w-72 -translate-x-full bg-[#10283d] text-white flex flex-col justify-between overflow-y-auto shadow-2xl flex-shrink-0 select-none transition-transform duration-200 peer-checked:translate-x-0 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0">
       
       {/* Top Header & Brand */}
       <div className="p-5 space-y-6">
@@ -103,11 +102,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             return (
               <button
                 key={item.id}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => { setActiveTab(item.id); const toggle = document.getElementById('mobile-nav-toggle') as HTMLInputElement | null; if (toggle) toggle.checked = false; }}
                 className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-label font-sans font-medium transition-all ${
                   isActive
-                    ? 'bg-forest-800 text-mint-300 font-semibold shadow-inner border-l-4 border-mint-400'
-                    : 'text-emerald-100/80 hover:bg-forest-800/60 hover:text-white'
+                    ? 'bg-[#087d82] text-white font-semibold shadow-sm'
+                    : 'text-slate-200 hover:bg-white/10 hover:text-white'
                 }`}
               >
                 <Icon className={`w-5 h-5 ${isActive ? 'text-mint-400' : 'text-emerald-200/70'}`} />

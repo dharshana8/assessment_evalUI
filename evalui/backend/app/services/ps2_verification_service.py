@@ -62,7 +62,7 @@ class PS2VerificationService:
         """Split a compound sentence into individual sub-claims when safe."""
         parts = re.split(r"\s*;\s*|,\s+(?:and|but|while|whereas)\s+", sentence)
         valid_parts = [p.strip() for p in parts if len(p.strip().split()) >= 3]
-        if len(valid_parts) >= 2 and all(p in sentence for p in valid_parts):
+        if len(valid_parts) == len(parts) >= 2 and all(p in sentence for p in valid_parts):
             return valid_parts
         return [sentence]
 
@@ -80,7 +80,7 @@ class PS2VerificationService:
 
         Scoring Formula (when source_context is provided and factual claims exist):
         - factual_consistency = (supported_count / factual_count) * 100
-        - hallucination_probability = ((contradicted_count * 1.0 + unsupported_count * 0.4) / factual_count) * 100 (clamped 0-100)
+        - hallucination_probability = ((contradicted_count * 1.0 + (unsupported_count + unverifiable_count) * 0.4) / factual_count) * 100 (clamped 0-100)
         - reliability_score = max(0, min(100, 100 - hallucination_probability))
         When no source_context is provided:
         - External factual verification is not performed; factual_consistency is None,
@@ -106,12 +106,17 @@ class PS2VerificationService:
         for s in raw_sents:
             resp_sents.extend(self._split_into_claims(s))
 
+        if len(resp_sents) > 64:
+            raise ValueError("Verify at most 64 claims per request.")
+
         has_source = bool(source_context and source_context.strip())
         source_sents = (
             [s["text"] for s in TextProcessor.segment_sentences(source_context)]
             if has_source
             else []
         )
+        if len(source_sents) > 1000:
+            raise ValueError("Provide at most 1000 evidence sentences.")
         source_embs = self.similarity_engine.encode_sentences(source_sents) if source_sents else None
 
         # Check internal contradictions between factual sentences
@@ -199,11 +204,16 @@ class PS2VerificationService:
 
             # Compare against source_sents
             sims = self.similarity_engine.compute_similarity_with_embs(sent, source_embs)
-            nli_list = self.nli_engine.evaluate_sentences(hypothesis=sent, premises=source_sents)
+            # Run the expensive cross-encoder only on the closest evidence.
+            candidates = sorted(range(len(sims)), key=sims.__getitem__, reverse=True)[:8]
+            predictions = self.nli_engine.evaluate_sentences(
+                hypothesis=sent, premises=[source_sents[i] for i in candidates]
+            )
+            nli_list = dict(zip(candidates, predictions))
 
             best_idx = 0
             best_score = -1.0
-            for s_i in range(len(source_sents)):
+            for s_i in candidates:
                 ent = nli_list[s_i]["entailment"]
                 sim = sims[s_i] if s_i < len(sims) else 0.0
                 score = sim * 0.65 + ent * 0.35
@@ -250,7 +260,7 @@ class PS2VerificationService:
             elif (
                 best_nli["entailment"] >= 0.55
                 or (best_nli["entailment"] >= 0.30 and best_sim >= 0.50)
-                or (best_sim >= 0.50 and not polarity_flip)
+                or (best_sim >= 0.80 and best_nli["entailment"] >= 0.20 and not polarity_flip)
             ):
                 status = "supported"
                 supported_count += 1
@@ -301,7 +311,7 @@ class PS2VerificationService:
             recommendations.append("Response contains only opinions or assumptions; no factual claims to verify.")
         else:
             factual_consistency = round((supported_count / factual_count) * 100.0, 2)
-            raw_halluc = ((contradicted_count * 1.0 + unsupported_count * 0.4) / factual_count) * 100.0
+            raw_halluc = ((contradicted_count * 1.0 + (unsupported_count + unverifiable_count) * 0.4) / factual_count) * 100.0
             hallucination_prob = round(max(0.0, min(100.0, raw_halluc)), 2)
             reliability_score = round(max(0.0, min(100.0, 100.0 - hallucination_prob)), 2)
 

@@ -69,6 +69,8 @@ def test_scenario_1_2_3_4_5_end_to_end():
     asm_id = asm_res.json()["id"]
     q_id = asm_res.json()["questions"][0]["id"]
     assert asm_res.json()["is_published"] is False
+    assert client.get(f"/api/v1/assignments/{asm_id}", headers=stu_h).status_code == 404
+    assert client.post("/api/v1/submissions/text", headers=stu_h, json={"assignment_id": asm_id, "content": "draft"}).status_code == 404
 
     # Scenario 5: Student cannot see unpublished assessment or access faculty/reference APIs
     assert client.get("/api/v1/references", headers=stu_h).status_code == 403
@@ -95,7 +97,7 @@ def test_scenario_1_2_3_4_5_end_to_end():
 
     v2 = client.post(f"/api/v1/faculty/questions/{q_id}/verify", headers=fac_a_h)
     assert v2.status_code == 200
-    assert v2.json()["verification_status"] == "VERIFIED"
+    assert v2.json()["verification_status"] == "VERIFIED", v2.json()["report"]["verdict"]
 
     rev = client.post(f"/api/v1/faculty/questions/{q_id}/review", headers=fac_a_h, json={"action": "APPROVE"})
     assert rev.status_code == 200
@@ -126,6 +128,8 @@ def test_scenario_1_2_3_4_5_end_to_end():
     assert eval_res.status_code == 200
     assert eval_res.json()["total_score"] >= 0
     assert eval_res.json()["max_score"] > 0
+    assert eval_res.json()["source_provenance"][0]["verification_status"] == "VERIFIED"
+    assert "dbms_textbook.pdf" in eval_res.json()["source_provenance"][0]["source_documents"]
 
 
 def test_scenario_3_no_relevant_source_inconclusive():
@@ -150,4 +154,6 @@ def test_scenario_3_no_relevant_source_inconclusive():
     assert v.status_code == 200
     assert v.json()["report"]["source_chunks_found"] == 0
     assert v.json()["report"]["verdict"] == "unverifiable"
+    assert v.json()["verification_status"] == "INCONCLUSIVE"
+    assert client.post(f"/api/v1/faculty/questions/{q_id}/review", headers=fac_c_h, json={"action": "APPROVE"}).status_code == 400
     assert v.json()["review_status"] == "PENDING"

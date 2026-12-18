@@ -10,8 +10,8 @@
   }
   body {
     font-family: 'Inter', sans-serif;
-    background-color: #04342C;
-    color: #f8fafc;
+    background-color: #f5f8f6;
+    color: #173c42;
   }
   h1, h2, h3, h4, h5, h6 {
     font-family: 'Sora', sans-serif;
@@ -47,3 +47,9 @@
   border-left: 4px solid #888780;
   color: #1E293B;
 }
+
+::selection { background: #b7eed8; color: #173c42; }
+:focus-visible { outline: 3px solid #0b8d81; outline-offset: 3px; }
+
+@layer base { body { background: #f6f8f7; color: #142f38; } button, input, textarea, select { font: inherit; } button { cursor: pointer; } button:disabled { cursor: not-allowed; } }
+@media (max-width: 640px) { .shadow-card { box-shadow: 0 3px 14px rgba(16,40,61,.06); } }

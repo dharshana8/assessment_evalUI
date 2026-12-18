@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { api } from '../services/api';
 import { 
   Building2, 
   Sliders, 
@@ -43,9 +44,59 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({ user
   const [similarityThreshold, setSimilarityThreshold] = useState(0.45);
   const [selectedNliModel, setSelectedNliModel] = useState('nli-deberta-v3-small');
 
-  const handleSave = () => {
-    setIsSaved(true);
-    setTimeout(() => setIsSaved(false), 3000);
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    const loadSettings = async () => {
+      try {
+        const saved = await api.getOrgSettings();
+        if (saved) {
+          if (saved.org_domain) setOrgDomain(saved.org_domain);
+          if (saved.student_pattern) setStudentPattern(saved.student_pattern);
+          if (saved.faculty_pattern) setFacultyPattern(saved.faculty_pattern);
+          if (Array.isArray(saved.departments)) setDepartments(saved.departments);
+          if (Array.isArray(saved.batches)) setBatches(saved.batches);
+          if (typeof saved.contradiction_zero_marks === 'boolean') setContradictionZeroMarks(saved.contradiction_zero_marks);
+          if (typeof saved.similarity_threshold === 'number') setSimilarityThreshold(saved.similarity_threshold);
+          if (saved.selected_nli_model) setSelectedNliModel(saved.selected_nli_model);
+        }
+      } catch {
+        const local = localStorage.getItem('evalui_org_settings');
+        if (local) {
+          try {
+            const parsed = JSON.parse(local);
+            if (parsed.org_domain) setOrgDomain(parsed.org_domain);
+            if (Array.isArray(parsed.departments)) setDepartments(parsed.departments);
+            if (Array.isArray(parsed.batches)) setBatches(parsed.batches);
+          } catch {}
+        }
+      }
+    };
+    loadSettings();
+  }, []);
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    const payload = {
+      org_domain: orgDomain,
+      student_pattern: studentPattern,
+      faculty_pattern: facultyPattern,
+      departments,
+      batches,
+      contradiction_zero_marks: contradictionZeroMarks,
+      similarity_threshold: similarityThreshold,
+      selected_nli_model: selectedNliModel,
+    };
+    localStorage.setItem('evalui_org_settings', JSON.stringify(payload));
+    try {
+      await api.saveOrgSettings(payload);
+    } catch (e) {
+      console.error('Failed to save org settings to backend:', e);
+    } finally {
+      setIsSaving(false);
+      setIsSaved(true);
+      setTimeout(() => setIsSaved(false), 3000);
+    }
   };
 
   const handleAddDept = () => {

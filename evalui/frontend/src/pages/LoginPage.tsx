@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ShieldCheck, Building2, ArrowRight, CheckCircle2, Sparkles, UserPlus, LogIn, AlertCircle, GraduationCap, Briefcase, ShieldAlert } from 'lucide-react';
 import { parseInstitutionalEmail } from '../services/identityParser';
 import { User, UserRole } from '../types/auth';
@@ -10,33 +10,24 @@ interface LoginPageProps {
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
-  const [authMode, setAuthMode] = useState<'login' | 'register' | 'setup-password'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'setup-password' | 'bootstrap-admin'>('login');
+  const [adminExists, setAdminExists] = useState<boolean>(true);
   
   // Registration / Login Form Fields
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [activationToken, setActivationToken] = useState('');
-  const [role, setRole] = useState<UserRole>('STAFF');
-  const [department, setDepartment] = useState('CSBS');
-  const [batch, setBatch] = useState('2024');
-  const [collegeName, setCollegeName] = useState('Sri Eshwar College of Engineering');
   
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Auto-detect identity preview as email changes
-  const handleEmailChange = (newEmail: string) => {
-    setEmail(newEmail);
-    if (newEmail.includes('@')) {
-      const parsed = parseInstitutionalEmail(newEmail);
-      if (parsed.role) setRole(parsed.role);
-      if (parsed.department) setDepartment(parsed.department);
-      if (parsed.batch) setBatch(parsed.batch);
-      if (parsed.organization_name) setCollegeName(parsed.organization_name);
-      if (!name) setName(parsed.name);
-    }
-  };
+  useEffect(() => {
+    api.bootstrapStatus()
+      .then((res) => setAdminExists(Boolean(res?.admin_exists)))
+      .catch(() => setAdminExists(true));
+  }, []);
+
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,9 +52,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           name: name || email.split('@')[0],
           email,
           password,
-          department,
-          batch,
-          organization_name: collegeName
+        });
+      } else if (authMode === 'bootstrap-admin') {
+        userRes = await api.bootstrapAdmin({
+          name: name || email.split('@')[0],
+          email,
+          password,
         });
       } else if (authMode === 'setup-password') {
         if (!activationToken.trim()) {
@@ -90,81 +84,93 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     }
   };
 
-  const handleQuickLogin = async (quickEmail: string, quickPassword: string) => {
-    setErrorMsg(null);
-    setIsLoading(true);
-    try {
-      const userRes = await api.login(quickEmail, quickPassword);
-      onLoginSuccess(userRes);
-    } catch (err: any) {
-      const detail = err?.response?.data?.detail || 'Quick login failed.';
-      setErrorMsg(typeof detail === 'string' ? detail : 'Quick login failed.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
 
   return (
-    <div className="min-h-screen bg-forest-50/50 flex items-center justify-center p-4 sm:p-6 lg:p-8 font-sans">
-      <div className="max-w-5xl w-full bg-white rounded-3xl shadow-xl border border-forest-100 grid grid-cols-1 lg:grid-cols-12 overflow-hidden min-h-[640px]">
+    <div className="min-h-screen w-full bg-white grid grid-cols-1 lg:grid-cols-12 font-sans">
+      
+      {/* Left Panel: Full-Height Forest & Mint Brand Identity */}
+      <div className="lg:col-span-5 bg-gradient-to-br from-[#062c24] via-forest-900 to-[#0d2b38] text-white p-8 sm:p-12 lg:p-14 flex flex-col justify-between relative overflow-hidden">
         
-        {/* Left Panel: Brand & Platform Philosophy */}
-        <div className="lg:col-span-5 bg-gradient-to-br from-forest-900 via-forest-850 to-forest-950 text-white p-8 sm:p-12 flex flex-col justify-between relative overflow-hidden">
-          
-          <div className="absolute top-0 right-0 w-80 h-80 bg-mint-500/10 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute bottom-0 left-0 w-80 h-80 bg-forest-700/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -top-24 -right-24 w-80 h-80 bg-mint-500/15 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-24 -left-24 w-80 h-80 bg-emerald-400/10 rounded-full blur-3xl pointer-events-none" />
 
-          {/* Brand Header */}
-          <div className="relative z-10 space-y-4">
-            <div className="flex items-center space-x-3">
-              <div className="w-12 h-12 rounded-2xl bg-mint-500 text-forest-950 flex items-center justify-center shadow-lg">
-                <ShieldCheck className="w-7 h-7 stroke-[2.5]" />
-              </div>
-              <div>
-                <h1 className="text-3xl font-display font-bold text-white tracking-tight leading-none">
-                  EvalUI
-                </h1>
-                <p className="text-xs text-mint-300 font-sans tracking-wide mt-1">
-                  Explain. Evaluate. Empower.
-                </p>
-              </div>
+        {/* Brand Header */}
+        <div className="relative z-10 space-y-6">
+          <div className="flex items-center space-x-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-mint-400 to-emerald-600 text-forest-950 flex items-center justify-center shadow-lg shadow-emerald-950/40">
+              <GraduationCap className="w-7 h-7 stroke-[2.2]" />
             </div>
-
-            <div className="pt-6 space-y-3">
-              <h2 className="text-xl font-display font-bold text-white leading-tight">
-                Offline-First Explainable AI Descriptive Assessment Platform
-              </h2>
-              <p className="text-xs text-emerald-100/80 leading-relaxed font-sans">
-                Create an account or sign in with your email to enter your role workspace.
+            <div>
+              <h1 className="text-2xl font-display font-bold text-white tracking-tight leading-none">
+                EvalUI
+              </h1>
+              <p className="text-xs text-mint-300 font-sans tracking-wide mt-1">
+                Evaluate. Verify. Trust.
               </p>
             </div>
           </div>
 
-          {/* Core Feature Badges */}
-          <div className="relative z-10 py-6 space-y-3">
-            <div className="flex items-center space-x-3 text-xs text-emerald-100">
-              <CheckCircle2 className="w-4 h-4 text-mint-400 flex-shrink-0" />
-              <span>Faculty Staff, Student & Admin Workspaces</span>
+          <div className="pt-2 space-y-3">
+            <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-mint-500/15 border border-mint-400/30 text-[11px] font-medium text-mint-200">
+              <Sparkles className="w-3.5 h-3.5 text-mint-300" />
+              <span>Learn • Verify • Excel</span>
             </div>
-            <div className="flex items-center space-x-3 text-xs text-emerald-100">
-              <CheckCircle2 className="w-4 h-4 text-mint-400 flex-shrink-0" />
-              <span>Department & Academic Batch Mapping</span>
+            <h2 className="text-2xl font-display font-bold text-white leading-snug">
+              Automated Assessment &amp; AI Reliability Platform
+            </h2>
+            <p className="text-xs text-emerald-100/80 leading-relaxed font-sans max-w-md">
+              Sign in with your institutional email to enter your Admin, Staff, or Student workspace.
+            </p>
+          </div>
+        </div>
+
+        {/* Role & Feature Highlights */}
+        <div className="relative z-10 py-8 space-y-3">
+          <div className="flex items-start space-x-3.5 bg-white/5 border border-white/10 rounded-2xl p-3.5 backdrop-blur-sm">
+            <div className="w-9 h-9 rounded-xl bg-mint-500/20 text-mint-300 flex items-center justify-center flex-shrink-0">
+              <ShieldCheck className="w-4 h-4" />
             </div>
-            <div className="flex items-center space-x-3 text-xs text-emerald-100">
-              <CheckCircle2 className="w-4 h-4 text-mint-400 flex-shrink-0" />
-              <span>100% Offline Local CPU NLP Engine</span>
+            <div>
+              <p className="text-xs font-semibold text-white">Automated Evaluation</p>
+              <p className="text-[11px] text-emerald-100/75 mt-0.5">PDF, image, audio &amp; video rubric scoring</p>
             </div>
-            <div className="flex items-center space-x-3 text-xs text-emerald-100">
-              <CheckCircle2 className="w-4 h-4 text-mint-400 flex-shrink-0" />
-              <span>Sentence Evidence Grounding & NLI Guardrails</span>
+          </div>
+
+          <div className="flex items-start space-x-3.5 bg-white/5 border border-white/10 rounded-2xl p-3.5 backdrop-blur-sm">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center flex-shrink-0">
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-white">AI Content Verification</p>
+              <p className="text-[11px] text-emerald-100/75 mt-0.5">Evidence grounding &amp; NLI contradiction checks</p>
+            </div>
+          </div>
+
+          <div className="flex items-start space-x-3.5 bg-white/5 border border-white/10 rounded-2xl p-3.5 backdrop-blur-sm">
+            <div className="w-9 h-9 rounded-xl bg-teal-500/20 text-teal-300 flex items-center justify-center flex-shrink-0">
+              <Building2 className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-white">Local CPU NLP Engine</p>
+              <p className="text-[11px] text-emerald-100/75 mt-0.5">100% offline-ready, no external API keys</p>
             </div>
           </div>
         </div>
 
+        {/* Bottom Status */}
+        <div className="relative z-10 pt-4 border-t border-white/10 flex items-center justify-between text-[11px] text-emerald-100/80">
+          <div className="flex items-center space-x-2">
+            <span className="w-2 h-2 rounded-full bg-mint-400 animate-pulse" />
+            <span>System Online</span>
+          </div>
+          <span className="text-emerald-200/60 font-mono">v1.0.0</span>
+        </div>
+      </div>
 
-        {/* Right Panel: Login / Register Form */}
-        <div className="lg:col-span-7 p-8 sm:p-12 flex flex-col justify-center space-y-6 bg-white overflow-y-auto max-h-[85vh]">
-          
+
+      {/* Right Panel: Full-Height Clean White Form */}
+      <div className="lg:col-span-7 p-8 sm:p-12 lg:p-16 flex flex-col justify-between bg-white">
+        <div className="max-w-md w-full mx-auto my-auto space-y-6">
           {/* Tabs: Sign In vs Registration */}
           <div className="flex border-b border-forest-100 space-x-6">
             <button
@@ -173,7 +179,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               className={`pb-3 text-sm font-display font-bold flex items-center space-x-2 border-b-2 transition-colors ${
                 authMode === 'login'
                   ? 'border-mint-500 text-forest-900 font-bold'
-                  : 'border-transparent text-forest-400 hover:text-forest-700'
+                  : 'border-transparent text-slate-400 hover:text-forest-700'
               }`}
             >
               <LogIn className="w-4 h-4" />
@@ -186,26 +192,45 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               className={`pb-3 text-sm font-display font-bold flex items-center space-x-2 border-b-2 transition-colors ${
                 authMode === 'register'
                   ? 'border-mint-500 text-forest-900 font-bold'
-                  : 'border-transparent text-forest-400 hover:text-forest-700'
+                  : 'border-transparent text-slate-400 hover:text-forest-700'
               }`}
             >
               <UserPlus className="w-4 h-4" />
-              <span>Register New User</span>
+              <span>Register Student</span>
             </button>
+
+            {!adminExists && (
+              <button
+                type="button"
+                onClick={() => { setAuthMode('bootstrap-admin'); setErrorMsg(null); }}
+                className={`pb-3 text-sm font-display font-bold flex items-center space-x-2 border-b-2 transition-colors ${
+                  authMode === 'bootstrap-admin'
+                    ? 'border-mint-500 text-forest-900 font-bold'
+                    : 'border-transparent text-slate-400 hover:text-forest-700'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Create Admin</span>
+              </button>
+            )}
           </div>
 
           <div>
-            <h3 className="text-2xl font-display font-bold text-forest-900">
+            <h3 className="text-2xl font-display font-bold text-forest-950">
               {authMode === 'login'
-                ? 'Institutional Sign In'
+                ? 'Welcome back!'
                 : authMode === 'setup-password'
                 ? 'Activate Existing Account'
-                : 'Register Student Account'}
+                : authMode === 'bootstrap-admin'
+                ? 'Create First Admin Account'
+                : 'Create Student Account'}
             </h3>
-            <p className="text-xs text-forest-600 mt-1 font-sans">
+            <p className="text-xs text-slate-500 mt-1 font-sans">
               {authMode === 'login' 
-                ? 'Enter your email and role parameters to access your dashboard'
-                : 'Fill in your profile criteria to register your account'}
+                ? 'Sign in with your Admin, Staff, or Student credentials to access your dashboard.'
+                : authMode === 'bootstrap-admin'
+                ? 'One-time setup: create the Platform Admin account. Once created, you can add Staff from Users & Roles.'
+                : 'Students can self-register here. Admin and Staff accounts are created by an administrator.'}
             </p>
           </div>
 
@@ -219,9 +244,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           <form onSubmit={handleSubmit} className="space-y-4">
             
             {/* Full Name */}
-            {authMode === 'register' && (
+            {(authMode === 'register' || authMode === 'bootstrap-admin') && (
               <div>
-                <label className="block text-xs font-semibold text-forest-900 font-sans mb-1">
+                <label className="block text-xs font-semibold text-forest-900 font-sans mb-1.5">
                   Full Name
                 </label>
                 <input
@@ -229,30 +254,30 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Dr. Dharshana S or Ananya Sharma"
-                  className="w-full bg-forest-50/50 border border-forest-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-900 focus:outline-none focus:border-mint-500 transition-all font-sans"
+                  placeholder="e.g. Arun K or Keerthana M"
+                  className="w-full bg-mint-50/40 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-950 focus:outline-none focus:border-mint-500 focus:ring-2 focus:ring-mint-100 transition-all font-sans"
                 />
               </div>
             )}
 
             {/* Email Address */}
             <div>
-              <label className="block text-xs font-semibold text-forest-900 font-sans mb-1">
+              <label className="block text-xs font-semibold text-forest-900 font-sans mb-1.5">
                 Institutional Email Address
               </label>
               <input
                 type="email"
                 required
                 value={email}
-                onChange={(e) => handleEmailChange(e.target.value)}
-                placeholder="e.g. dharshana@sece.ac.in or student.s2024csbs@sece.ac.in"
-                className="w-full bg-forest-50/50 border border-forest-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-900 focus:outline-none focus:border-mint-500 transition-all font-mono"
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="e.g. admin@evalui.local or student@sece.ac.in"
+                className="w-full bg-mint-50/40 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-950 focus:outline-none focus:border-mint-500 focus:ring-2 focus:ring-mint-100 transition-all font-mono"
               />
             </div>
 
             {authMode === 'setup-password' && (
               <div>
-                <label className="block text-xs font-semibold text-forest-900 font-sans mb-1">
+                <label className="block text-xs font-semibold text-forest-900 font-sans mb-1.5">
                   Admin-Issued Activation Token
                 </label>
                 <input
@@ -261,14 +286,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   value={activationToken}
                   onChange={(e) => setActivationToken(e.target.value)}
                   placeholder="Paste your activation token from an administrator"
-                  className="w-full bg-forest-50/50 border border-forest-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-900 focus:outline-none focus:border-mint-500 transition-all font-mono"
+                  className="w-full bg-mint-50/40 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-950 focus:outline-none focus:border-mint-500 focus:ring-2 focus:ring-mint-100 transition-all font-mono"
                 />
               </div>
             )}
 
             {/* Password */}
             <div>
-              <label className="block text-xs font-semibold text-forest-900 font-sans mb-1">
+              <label className="block text-xs font-semibold text-forest-900 font-sans mb-1.5">
                 Password
               </label>
               <input
@@ -277,113 +302,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full bg-forest-50/50 border border-forest-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-900 focus:outline-none focus:border-mint-500 transition-all font-mono"
+                className="w-full bg-mint-50/40 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-950 focus:outline-none focus:border-mint-500 focus:ring-2 focus:ring-mint-100 transition-all font-mono"
               />
-            </div>
-
-            {/* Role Criteria Selection */}
-            <div>
-              <label className="block text-xs font-semibold text-forest-900 font-sans mb-1.5">
-                Select Workspace Role
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRole('STAFF')}
-                  className={`py-2 px-3 rounded-xl text-xs font-display font-semibold transition-all border flex flex-col items-center justify-center space-y-1 ${
-                    role === 'STAFF'
-                      ? 'bg-forest-900 text-mint-300 border-forest-700 shadow-sm'
-                      : 'bg-forest-50/60 text-forest-700 border-forest-200 hover:bg-forest-100'
-                  }`}
-                >
-                  <Briefcase className="w-4 h-4" />
-                  <span>Faculty Staff</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRole('STUDENT')}
-                  className={`py-2 px-3 rounded-xl text-xs font-display font-semibold transition-all border flex flex-col items-center justify-center space-y-1 ${
-                    role === 'STUDENT'
-                      ? 'bg-mint-500 text-forest-950 border-mint-400 shadow-sm font-bold'
-                      : 'bg-forest-50/60 text-forest-700 border-forest-200 hover:bg-forest-100'
-                  }`}
-                >
-                  <GraduationCap className="w-4 h-4" />
-                  <span>Student</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRole('ORG_ADMIN')}
-                  className={`py-2 px-3 rounded-xl text-xs font-display font-semibold transition-all border flex flex-col items-center justify-center space-y-1 ${
-                    role === 'ORG_ADMIN'
-                      ? 'bg-purple-900 text-purple-200 border-purple-700 shadow-sm'
-                      : 'bg-forest-50/60 text-forest-700 border-forest-200 hover:bg-forest-100'
-                  }`}
-                >
-                  <ShieldAlert className="w-4 h-4" />
-                  <span>Org Admin</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Department & Batch Criteria Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-forest-900 font-sans mb-1">
-                  Department
-                </label>
-                <select
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                  className="w-full bg-white border border-forest-200 rounded-xl px-3 py-2 text-xs font-sans text-forest-900 focus:outline-none focus:border-mint-500 shadow-sm"
-                >
-                  <option value="CSBS">Computer Science & Business Systems (CSBS)</option>
-                  <option value="AIDS">Artificial Intelligence & Data Science (AIDS)</option>
-                  <option value="CSE">Computer Science & Engineering (CSE)</option>
-                  <option value="ECE">Electronics & Communication (ECE)</option>
-                  <option value="IT">Information Technology (IT)</option>
-                  <option value="MECH">Mechanical Engineering (MECH)</option>
-                </select>
-              </div>
-
-              {role === 'STUDENT' ? (
-                <div>
-                  <label className="block text-xs font-semibold text-forest-900 font-sans mb-1">
-                    Academic Batch Year
-                  </label>
-                  <select
-                    value={batch}
-                    onChange={(e) => setBatch(e.target.value)}
-                    className="w-full bg-white border border-forest-200 rounded-xl px-3 py-2 text-xs font-mono text-forest-900 focus:outline-none focus:border-mint-500 shadow-sm"
-                  >
-                    <option value="2024">Batch 2024</option>
-                    <option value="2025">Batch 2025</option>
-                    <option value="2026">Batch 2026</option>
-                    <option value="2027">Batch 2027</option>
-                  </select>
-                </div>
-              ) : (
-                <div>
-                  <label className="block text-xs font-semibold text-forest-900 font-sans mb-1">
-                    College / Institution
-                  </label>
-                  <input
-                    type="text"
-                    value={collegeName}
-                    onChange={(e) => setCollegeName(e.target.value)}
-                    placeholder="Sri Eshwar College of Engineering"
-                    className="w-full bg-white border border-forest-200 rounded-xl px-3 py-2 text-xs font-sans text-forest-900 focus:outline-none focus:border-mint-500 shadow-sm"
-                  />
-                </div>
-              )}
             </div>
 
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3 px-4 rounded-xl bg-forest-900 hover:bg-forest-800 text-white font-display font-semibold text-xs shadow-md flex items-center justify-center space-x-2 transition-all hover:scale-105 disabled:opacity-50"
+              className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-forest-800 to-emerald-700 hover:from-forest-900 hover:to-emerald-800 text-white font-display font-semibold text-xs shadow-md shadow-emerald-900/15 flex items-center justify-center space-x-2 transition-all disabled:opacity-50"
             >
               <span>
                 {isLoading
@@ -392,91 +318,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   ? 'Sign In'
                   : authMode === 'setup-password'
                   ? 'Activate & Set Password'
+                  : authMode === 'bootstrap-admin'
+                  ? 'Create Admin & Sign In'
                   : 'Register Student Account'}
               </span>
               <ArrowRight className="w-4 h-4 stroke-[2.5]" />
             </button>
           </form>
-
-          <div className="pt-4 border-t border-forest-100 space-y-2">
-            <p className="text-[11px] font-display font-semibold uppercase tracking-wider text-forest-500 text-center">
-              Quick Login (Default Accounts)
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={() => handleQuickLogin('admin@sece.ac.in', 'Admin@123')}
-                className="py-2 px-3 rounded-xl bg-forest-100 hover:bg-forest-200 text-forest-900 text-xs font-display font-semibold transition-colors disabled:opacity-50"
-              >
-                Admin
-              </button>
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={() => handleQuickLogin('faculty@sece.ac.in', 'Faculty@123')}
-                className="py-2 px-3 rounded-xl bg-forest-900 hover:bg-forest-800 text-white text-xs font-display font-semibold transition-colors disabled:opacity-50"
-              >
-                Faculty
-              </button>
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={() => handleQuickLogin('student@sece.ac.in', 'Student@123')}
-                className="py-2 px-3 rounded-xl bg-mint-500 hover:bg-mint-400 text-forest-950 text-xs font-display font-semibold transition-colors disabled:opacity-50"
-              >
-                Student
-              </button>
-            </div>
-          </div>
-
-          {/* Quick Preset Buttons */}
-          <div className="pt-3 border-t border-forest-100 text-center space-y-2">
-            <div className="text-[10px] font-mono text-forest-500 uppercase tracking-wider">Quick Select Criteria Presets:</div>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setEmail('dharshana@sece.ac.in');
-                  setName('Dr. Dharshana S');
-                  setRole('STAFF');
-                  setDepartment('CSBS');
-                }}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-mono bg-forest-50 hover:bg-forest-100 text-forest-800 border border-forest-200"
-              >
-                dharshana@sece.ac.in (Faculty)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEmail('ananya.s2024csbs@sece.ac.in');
-                  setName('Ananya Sharma');
-                  setRole('STUDENT');
-                  setDepartment('CSBS');
-                  setBatch('2024');
-                }}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-mono bg-forest-50 hover:bg-forest-100 text-forest-800 border border-forest-200"
-              >
-                ananya.s2024csbs@sece.ac.in (Student)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEmail('admin@sece.ac.in');
-                  setName('Org Admin');
-                  setRole('ORG_ADMIN');
-                  setDepartment('ADMIN');
-                }}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-mono bg-forest-50 hover:bg-forest-100 text-forest-800 border border-forest-200"
-              >
-                admin@sece.ac.in (Org Admin)
-              </button>
-            </div>
-          </div>
-
         </div>
 
+        {/* Footer Banner */}
+        <div className="max-w-md w-full mx-auto pt-6 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+          <span className="font-medium text-forest-700">Building trust in education with AI</span>
+          <span>EvalUI – Academic Evaluation</span>
+        </div>
       </div>
+
     </div>
   );
 };

@@ -60,6 +60,20 @@ export const api = {
     }
   },
 
+  bootstrapStatus: async (): Promise<{ admin_exists: boolean }> => {
+    const res = await axios.get(`${API_BASE}/auth/bootstrap-status`);
+    return res.data;
+  },
+
+  bootstrapAdmin: async (payload: {
+    name: string;
+    email: string;
+    password: string;
+  }) => {
+    const res = await axios.post(`${API_BASE}/auth/bootstrap-admin`, payload);
+    return res.data;
+  },
+
   register: async (payload: {
     name: string;
     email: string;
@@ -74,6 +88,33 @@ export const api = {
 
   listUsers: async () => {
     const res = await axios.get(`${API_BASE}/auth/users`);
+    return res.data;
+  },
+
+  adminCreateUser: async (payload: {
+    name: string;
+    email: string;
+    password: string;
+    role: 'STAFF' | 'INSTRUCTOR' | 'STUDENT' | 'ORG_ADMIN';
+  }) => {
+    const res = await axios.post(`${API_BASE}/auth/admin/create-user`, payload);
+    return res.data;
+  },
+
+  getOrgSettings: async () => {
+    const res = await axios.get(`${API_BASE}/auth/org-settings`);
+    return res.data;
+  },
+
+  saveOrgSettings: async (payload: any) => {
+    const res = await axios.put(`${API_BASE}/auth/org-settings`, payload);
+    return res.data;
+  },
+
+  getLeaderboard: async (assignmentId?: string) => {
+    const params: any = {};
+    if (assignmentId) params.assignment_id = assignmentId;
+    const res = await axios.get(`${API_BASE}/evaluations/leaderboard`, { params });
     return res.data;
   },
 

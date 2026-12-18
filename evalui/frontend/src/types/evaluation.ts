@@ -66,6 +66,7 @@ export interface EvaluationResultData {
   processing_time: number;
   sentences: SentenceStruct[];
   criteria: CriterionEvaluation[];
+  source_provenance?: { criterion_id: string; verification_status: string; source_documents: string[]; cited_pages: string[] }[];
   diagnostic_summary: string;
   reliability?: {
     score?: number;

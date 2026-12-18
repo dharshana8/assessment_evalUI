@@ -14,8 +14,8 @@ from app.database.database import get_db
 from app.models.db_models import User
 
 IS_PRODUCTION = os.getenv("EVALUI_ENV", "development").lower() == "production"
-SECRET_KEY = os.getenv("EVALUI_SECRET_KEY", "evalui-dev-secret-change-in-production")
-if IS_PRODUCTION and SECRET_KEY == "evalui-dev-secret-change-in-production":
+SECRET_KEY = os.getenv("EVALUI_SECRET_KEY") or ("" if IS_PRODUCTION else secrets.token_urlsafe(48))
+if IS_PRODUCTION and (len(SECRET_KEY) < 32 or SECRET_KEY == "evalui-dev-secret-change-in-production"):
     raise RuntimeError("EVALUI_SECRET_KEY must be set to a strong secret in production.")
 
 ALGORITHM = "HS256"

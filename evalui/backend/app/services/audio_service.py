@@ -1,3 +1,4 @@
+from app.core.config import settings
 import math
 import os
 import shutil
@@ -41,11 +42,14 @@ class AudioService:
         """
         if shutil.which("ffmpeg"):
             cmd = [
-                "ffmpeg", "-y", "-i", input_path,
-                "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",
+                "ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-y", "-i", input_path,
+                "-t", str(settings.MAX_AUDIO_DURATION_SECONDS), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",
                 output_wav_path
             ]
-            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+            except subprocess.TimeoutExpired as exc:
+                raise AudioTranscriptionException("Media processing timed out.") from exc
             if proc.returncode != 0:
                 raise AudioTranscriptionException("Corrupted or unreadable audio file.")
             return output_wav_path

@@ -98,6 +98,13 @@ class InternalEvaluationResult(BaseModel):
     class Config:
         from_attributes = True
 
+class SourceProvenance(BaseModel):
+    criterion_id: str
+    verification_status: str
+    source_documents: List[str] = Field(default_factory=list)
+    cited_pages: List[str] = Field(default_factory=list)
+
+
 class EvaluationResponse(BaseModel):
     evaluation_id: str
     submission_id: str
@@ -113,6 +120,7 @@ class EvaluationResponse(BaseModel):
     processing_time: float
     sentences: List[Dict[str, Any]]
     criteria: List[CriterionEvaluationResponse]
+    source_provenance: List[SourceProvenance] = Field(default_factory=list)
     diagnostic_summary: str
     reliability: Optional[ReliabilitySchema] = None
     duplicate: Optional[DuplicateSchema] = None

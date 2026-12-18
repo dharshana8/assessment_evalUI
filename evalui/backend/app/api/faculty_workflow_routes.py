@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.security import require_roles
 from app.database.database import get_db
 from app.models.db_models import (
+    Submission, Evaluation,
     AssessmentQuestion,
     Assignment,
     ReferenceDocument,
@@ -64,7 +65,28 @@ def get_dashboard_summary(
         doc_q = doc_q.filter(ReferenceDocument.faculty_id == current_user.id)
         asm_q = asm_q.filter(Assignment.created_by == current_user.id)
 
+
     assessments = asm_q.all()
+    asm_ids = [a.id for a in assessments]
+    submissions_list = db.query(Submission).filter(Submission.assignment_id.in_(asm_ids)).all() if asm_ids else []
+    sub_ids = [s.id for s in submissions_list]
+    all_evals = (
+        db.query(Evaluation)
+        .filter(Evaluation.submission_id.in_(sub_ids))
+        .order_by(Evaluation.created_at.desc(), Evaluation.id.desc())
+        .all()
+        if sub_ids else []
+    )
+    latest_by_sub = {}
+    for ev in all_evals:
+        if ev.submission_id not in latest_by_sub:
+            latest_by_sub[ev.submission_id] = ev
+    evaluations = list(latest_by_sub.values())
+    history = db.query(VerificationHistory)
+    if current_user.role in ("STAFF", "INSTRUCTOR"):
+        history = history.filter(VerificationHistory.faculty_id == current_user.id)
+    total = len(submissions_list)
+    scores = [e.total_score / e.max_score * 100 for e in evaluations if e.max_score > 0]
     awaiting_verification = 0
     awaiting_approval = 0
     published = 0
@@ -73,12 +95,18 @@ def get_dashboard_summary(
         if a.is_published:
             published += 1
         qs = db.query(AssessmentQuestion).filter(AssessmentQuestion.assignment_id == a.id).all()
-        if any(q.verification_status in ("UNVERIFIED", "INVALIDATED") for q in qs):
+        if any(q.verification_status in ("UNVERIFIED", "INVALIDATED", "INCONCLUSIVE") for q in qs):
             awaiting_verification += 1
         elif qs and any(q.review_status != "APPROVED" for q in qs):
             awaiting_approval += 1
 
     return {
+        "total_submissions": total,
+        "completed_evaluations": len(evaluations),
+        "pending_evaluations": total - len(evaluations),
+        "average_ai_percent": round(sum(scores) / len(scores), 1) if scores else None,
+        "duplicate_flags": sum(bool(e.duplicate_flag) for e in evaluations),
+        "verification_runs": history.count(),
         "total_reference_documents": doc_q.count(),
         "total_assessments": len(assessments),
         "awaiting_verification": awaiting_verification,
@@ -228,10 +256,13 @@ def verify_question_with_ps2(
                 chunks.append(ch)
 
     source_context = "\n".join(c["content"] for c in chunks) if chunks else None
-    ps2_result = _ps2_service.verify(
-        response_text=q.reference_answer,
-        source_context=source_context,
-    )
+    try:
+        ps2_result = _ps2_service.verify(
+            response_text=q.reference_answer,
+            source_context=source_context,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
     citations = [
         {
@@ -239,6 +270,10 @@ def verify_question_with_ps2(
             "page_number": c["page_number"],
             "score": c["score"],
             "snippet": c["content"][:220],
+            "matched_claim_ids": [
+                item["claim_id"] for item in ps2_result["supporting_evidence"]
+                if item["source_text"] in c["content"]
+            ],
         }
         for c in chunks
     ]
@@ -248,7 +283,7 @@ def verify_question_with_ps2(
         "source_chunks_found": len(chunks),
     }
 
-    q.verification_status = "VERIFIED"
+    q.verification_status = "VERIFIED" if source_context else "INCONCLUSIVE"
     q.latest_verification_json = json.dumps(enriched_report)
 
     hist = VerificationHistory(

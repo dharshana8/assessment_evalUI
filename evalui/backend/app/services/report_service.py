@@ -1,4 +1,5 @@
 import io
+from html import escape
 from datetime import datetime
 from typing import Dict, Any
 from reportlab.lib.pagesizes import letter
@@ -197,6 +198,24 @@ class ReportService:
 
         story.append(crit_table)
         story.append(Spacer(1, 15))
+
+        provenance = eval_data.get("source_provenance") or []
+        if provenance:
+            story.append(Paragraph("Evidence Trace", heading_style))
+            story.append(Paragraph("Source pages reviewed before publication, linked to each awarded criterion.", body_style))
+            for item in provenance:
+                criterion = next((c for c in eval_data.get("criteria", []) if c.get("criterion_id") == item.get("criterion_id")), None)
+                if not criterion:
+                    continue
+                source = ", ".join(item.get("cited_pages") or []) or "No cited page available"
+                final_mark = criterion.get("override_score")
+                if final_mark is None:
+                    final_mark = criterion.get("awarded_marks", 0)
+                story.append(Paragraph(
+                    f"<b>{escape(str(criterion.get('description', 'Criterion')))}</b> | "
+                    f"{escape(str(final_mark))}/{escape(str(criterion.get('max_marks', 0)))} | "
+                    f"{escape(source)}", body_style))
+            story.append(Spacer(1, 12))
 
         # Diagnostic Summary
         story.append(Paragraph("Diagnostic Summary", heading_style))

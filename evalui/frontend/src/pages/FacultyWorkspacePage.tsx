@@ -228,7 +228,13 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 font-sans">
+    <div className="w-full mx-auto space-y-6 font-sans p-4 md:p-8">
+      <section className="rounded-3xl bg-gradient-to-r from-[#dbf5ed] via-[#eaf8f4] to-[#d5f0ed] border border-[#bfe7dd] p-6 md:p-9 shadow-card">
+        <p className="text-xs font-bold uppercase tracking-[.2em] text-[#007e82]">Faculty workspace</p>
+        <h2 className="mt-2 max-w-3xl text-3xl md:text-4xl font-display font-bold tracking-tight text-[#10303c]">Make every mark <span className="text-[#dc6b5d]">explainable.</span></h2>
+        <p className="mt-3 max-w-2xl text-sm md:text-base leading-7 text-[#3f5b61]">Create assessments, verify reference answers with evidence, and give students feedback they can understand.</p>
+        <button type="button" onClick={() => setTab('create')} className="mt-6 rounded-xl bg-[#087d82] px-5 py-3 font-semibold text-white shadow-sm hover:bg-[#06666b]">Create assessment +</button>
+      </section>
       {/* Header & Section Tabs */}
       <div className="bg-white rounded-3xl p-6 border border-forest-100 shadow-card space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -287,13 +293,19 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
 
       {/* 1. Dashboard Overview */}
       {tab === 'overview' && summary && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[
             { label: 'Reference PDFs', value: summary.total_reference_documents },
             { label: 'Total Assessments', value: summary.total_assessments },
             { label: 'Awaiting Verification', value: summary.awaiting_verification },
             { label: 'Awaiting Approval', value: summary.awaiting_approval },
             { label: 'Published', value: summary.published_assessments },
+            { label: 'Submissions', value: summary.total_submissions },
+            { label: 'Evaluated', value: summary.completed_evaluations },
+            { label: 'Pending evaluation', value: summary.pending_evaluations },
+            { label: 'Average AI mark', value: summary.average_ai_percent == null ? '—' : summary.average_ai_percent + '%' },
+            { label: 'Possible duplicates', value: summary.duplicate_flags },
+            { label: 'Reference answer checks', value: summary.verification_runs },
           ].map((card) => (
             <div key={card.label} className="bg-white rounded-2xl p-5 border border-forest-100 shadow-card">
               <p className="text-[11px] font-display font-semibold uppercase tracking-wider text-forest-500">
@@ -612,7 +624,7 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
                                 <p className="font-semibold text-forest-800">Source Citations:</p>
                                 {report.source_citations.map((c: any, cIdx: number) => (
                                   <p key={cIdx} className="text-forest-600">
-                                    • {c.document_name} (Page {c.page_number}) — “{c.snippet}...”
+                                    • {c.document_name} (Page {c.page_number}) {c.matched_claim_ids?.length ? `· Claims ${c.matched_claim_ids.map((id: number) => id + 1).join(", ")}` : "· Retrieved context"} — “{c.snippet}...”
                                   </p>
                                 ))}
                               </div>
@@ -778,7 +790,7 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
                               <p className="font-semibold text-forest-800">Supporting Evidence:</p>
                               {rep.source_citations.map((c: any, cIdx: number) => (
                                 <p key={cIdx} className="text-forest-600">
-                                  • {c.document_name} (Page {c.page_number}) — “{c.snippet}...”
+                                  • {c.document_name} (Page {c.page_number}) {c.matched_claim_ids?.length ? `· Claims ${c.matched_claim_ids.map((id: number) => id + 1).join(", ")}` : "· Retrieved context"} — “{c.snippet}...”
                                 </p>
                               ))}
                             </div>

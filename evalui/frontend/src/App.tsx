@@ -15,6 +15,8 @@ import { StudentSubmission } from './pages/StudentSubmission';
 import { FacultySubmissionsPage } from './pages/FacultySubmissionsPage';
 import { EvaluationResult } from './pages/EvaluationResult';
 import { FacultyWorkspacePage } from './pages/FacultyWorkspacePage';
+import { ReliabilityInspectorPage } from './pages/ReliabilityInspectorPage';
+import { LeaderboardPage } from './pages/LeaderboardPage';
 import { User } from './types/auth';
 import { Assignment, EvaluationResultData } from './types/evaluation';
 import { api } from './services/api';
@@ -195,7 +197,7 @@ export const App: React.FC = () => {
     const init = async () => {
       setIsLoading(false);
       await checkHealth();
-      await fetchAssignments();
+      if (currentUser) await fetchAssignments();
     };
     init();
 
@@ -204,7 +206,7 @@ export const App: React.FC = () => {
     }, 5000);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [currentUser?.id]);
 
   // Safe Navigation Handler
   const handleNavigate = (tabOrPath: string) => {
@@ -235,7 +237,6 @@ export const App: React.FC = () => {
   const handleLoginSuccess = (user: User) => {
     try {
       localStorage.setItem('evalui_user', JSON.stringify(user));
-      localStorage.setItem('evalui_token', 'token_' + Date.now());
     } catch (e) {}
     setCurrentUser(user);
     const normRole = getNormalizedRole(user);
@@ -309,8 +310,10 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="flex h-screen bg-forest-50/50 font-sans text-forest-900 overflow-hidden">
+    <div className="flex min-h-screen bg-[#f6f8f7] font-sans text-[#142f38]">
       
+      <input id="mobile-nav-toggle" type="checkbox" className="peer sr-only" aria-label="Open navigation" />
+      <label htmlFor="mobile-nav-toggle" className="fixed inset-0 z-30 hidden bg-[#092336]/50 peer-checked:block lg:!hidden" />
       {/* Persistent App Sidebar */}
       <AppSidebar
         user={currentUser}
@@ -320,7 +323,7 @@ export const App: React.FC = () => {
       />
 
       {/* Main App Content Area */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden">
+      <div className="min-w-0 flex-1 flex flex-col min-h-screen">
         
         {/* Top Header Bar */}
         <Topbar
@@ -332,7 +335,7 @@ export const App: React.FC = () => {
         />
 
         {/* Main View Area */}
-        <main className="flex-1 overflow-y-auto">
+        <main className="flex-1 overflow-y-auto bg-[#f6f8f7]">
           {isLoading ? (
             <div className="flex flex-col items-center justify-center py-32 space-y-4">
               <div className="w-10 h-10 border-4 border-mint-500 border-t-transparent rounded-full animate-spin" />
@@ -360,8 +363,8 @@ export const App: React.FC = () => {
                 </>
               )}
 
-              {/* Faculty Assignments Management Page */}
-              {currentUser.role !== 'STUDENT' && (activeTab === 'assignments' || activeTab === 'rubrics') && (
+              {/* Faculty Assignments Management Page (Staff/Faculty Only) */}
+              {normalizedRole === 'TUTOR' && (activeTab === 'assignments' || activeTab === 'rubrics') && (
                 <AssignmentsPage
                   assignments={assignments}
                   onSelectAssignment={(asm) => {
@@ -376,12 +379,12 @@ export const App: React.FC = () => {
               )}
 
               {/* Faculty Create Assignment Page -> Unified Faculty Workspace */}
-              {currentUser.role !== 'STUDENT' && activeTab === 'create-assignment' && (
+              {normalizedRole === 'TUTOR' && activeTab === 'create-assignment' && (
                 <FacultyWorkspacePage initialTab="create" />
               )}
 
               {/* Faculty Submission Management & Evaluation Review Page */}
-              {currentUser.role !== 'STUDENT' && activeTab === 'evaluations' && (
+              {normalizedRole === 'TUTOR' && activeTab === 'evaluations' && (
                 <FacultySubmissionsPage
                   assignments={assignments}
                   selectedAssignment={selectedAssignment}
@@ -431,9 +434,42 @@ export const App: React.FC = () => {
                 <UserManagement currentUser={currentUser} />
               )}
 
-              {/* Organization Settings View */}
+              {/* Organization Settings (Admin Only) vs User Profile (Student/Staff) */}
               {(activeTab === 'settings' || activeTab === 'profile') && (
-                <OrganizationSettings user={currentUser} />
+                normalizedRole === 'ADMIN' ? (
+                  <OrganizationSettings user={currentUser} />
+                ) : (
+                  <div className="max-w-2xl mx-auto space-y-6 font-sans">
+                    <div className="bg-white rounded-3xl p-8 border border-slate-200/80 shadow-sm space-y-6">
+                      <div>
+                        <h2 className="text-xl font-display font-bold text-slate-900">
+                          {currentUser.role === 'STUDENT' ? 'Student Profile' : 'Faculty Profile'}
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-1">Your institutional account details and workspace information.</p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
+                          <span className="text-slate-400 font-medium block">Full Name</span>
+                          <span className="text-slate-900 font-semibold mt-1 block">{currentUser.name}</span>
+                        </div>
+                        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
+                          <span className="text-slate-400 font-medium block">Institutional Email</span>
+                          <span className="text-slate-900 font-mono mt-1 block">{currentUser.email}</span>
+                        </div>
+                        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
+                          <span className="text-slate-400 font-medium block">Role</span>
+                          <span className="text-forest-700 font-semibold mt-1 block">{currentUser.role}</span>
+                        </div>
+                        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
+                          <span className="text-slate-400 font-medium block">Department / Batch</span>
+                          <span className="text-slate-900 font-semibold mt-1 block">
+                            {currentUser.department || 'General'}{currentUser.batch ? ` • Batch ${currentUser.batch}` : ''}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )
               )}
 
               {/* Analytics & Reports View */}
@@ -441,9 +477,19 @@ export const App: React.FC = () => {
                 <ReportsPage user={currentUser} />
               )}
 
-              {/* Phase 2 Faculty Reference & Verification Workspace */}
-              {currentUser.role !== 'STUDENT' && activeTab === 'faculty-workspace' && (
+              {/* Student & Staff Leaderboard View */}
+              {activeTab === 'leaderboard' && (
+                <LeaderboardPage currentUser={currentUser} assignments={assignments} />
+              )}
+
+              {/* Phase 2 Faculty Reference & Verification Workspace (Staff/Faculty Only) */}
+              {normalizedRole === 'TUTOR' && activeTab === 'faculty-workspace' && (
                 <FacultyWorkspacePage />
+              )}
+
+              {/* Standalone AI Content Reliability Inspector (Staff/Faculty Only) */}
+              {normalizedRole === 'TUTOR' && activeTab === 'reliability-inspector' && (
+                <ReliabilityInspectorPage />
               )}
             </>
           )}

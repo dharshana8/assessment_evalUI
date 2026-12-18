@@ -79,6 +79,22 @@ export const EvaluationResult: React.FC<EvaluationResultProps> = ({
   return (
     <div className="space-y-6 animate-fadeIn pb-12 font-sans">
       
+      {data.source_provenance && data.source_provenance.length > 0 && (
+        <section className="mx-4 mt-4 rounded-3xl border border-[#b8ddd6] bg-[#e9f7f2] p-5 md:mx-8 md:p-7" aria-label="Evidence to mark trace">
+          <p className="text-xs font-bold uppercase tracking-[.18em] text-[#087d82]">EvalUI evidence trace</p>
+          <h2 className="mt-2 font-display text-xl font-bold text-[#10283d]">How your answer connects to the approved source</h2>
+          <p className="mt-2 text-sm text-[#47616a]">Each row links a reviewed question, the source pages used before publication, and the mark awarded to your answer.</p>
+          <div className="mt-5 grid gap-3 lg:grid-cols-2">{data.source_provenance.map(item => {
+            const criterion = data.criteria.find(c => c.criterion_id === item.criterion_id);
+            return <article key={item.criterion_id} className="rounded-2xl border border-[#d4e7e2] bg-white p-4 shadow-card">
+              <div className="flex items-start justify-between gap-3"><h3 className="font-semibold text-[#10283d]">{criterion?.description || 'Assessment criterion'}</h3><span className="whitespace-nowrap rounded-full bg-[#e5f7ee] px-2 py-1 text-xs font-bold text-[#146248]">{item.verification_status}</span></div>
+              <p className="mt-2 text-sm text-[#47616a]">Trusted source {item.cited_pages.length ? item.cited_pages.join(', ') : 'No citation was available'}</p>
+              <p className="mt-3 text-sm font-bold text-[#087d82]">Your mark {criterion?.override_score ?? criterion?.awarded_marks ?? 0} / {criterion?.max_marks ?? 0}</p>
+              {criterion?.evidence?.text && <p className="mt-2 rounded-lg bg-[#f5faf8] p-3 text-sm text-[#244650]">Your evidence “{criterion.evidence.text}”</p>}
+            </article>;
+          })}</div>
+        </section>
+      )}
       {/* Sticky Header Bar */}
       <div className="sticky top-4 z-40 bg-forest-900 border border-forest-700 rounded-2xl p-4 shadow-2xl backdrop-blur-xl flex flex-wrap items-center justify-between gap-4 text-white">
         <div className="flex items-center space-x-3">

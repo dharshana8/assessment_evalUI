@@ -127,10 +127,10 @@ class ScoringEngine:
             status = "PARTIAL"
             awarded = ScoringEngine.discretize_marks(raw_norm, max_marks)
             if awarded <= 0.0:
-                awarded = round(0.5 * max_marks * 2.0) / 2.0  # At least partial credit for valid partial signal
+                awarded = max_marks / 2
             # If partial credit band rounded up to max_marks, cap it at less than max_marks for PARTIAL status
             if awarded >= max_marks:
-                awarded = max(0.5, max_marks - 0.5)
+                awarded = max_marks - min(0.5, max_marks / 2)
             reason = (
                 f"Partial credit ({awarded}/{max_marks}) awarded based on hybrid evidence score ({raw_norm:.2f}). "
                 f"Evidence strength is {evidence_strength:.2f} with concept coverage {lexical_score:.2f}."

@@ -79,7 +79,7 @@ def get_assignment(
     current_user: User = Depends(get_current_user),
 ):
     assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
-    if not assignment:
+    if not assignment or (current_user.role == "STUDENT" and not assignment.is_published):
         raise HTTPException(status_code=404, detail="Assignment not found")
 
     if current_user.role in ("STAFF", "INSTRUCTOR") and assignment.created_by != current_user.id:

@@ -1,3 +1,4 @@
+from app.core.config import settings
 import io
 import os
 import re
@@ -214,7 +215,10 @@ class ParserService:
         try:
             doc = fitz.open(stream=pdf_bytes, filetype="pdf")
             extracted_pages = []
-            MAX_PAGES = 500
+            MAX_PAGES = settings.MAX_PDF_PAGES
+            if len(doc) > MAX_PAGES:
+                doc.close()
+                raise PDFParserException("PDF exceeds page limit")
             for i, page in enumerate(doc):
                 if i >= MAX_PAGES:
                     break
@@ -237,7 +241,7 @@ class ParserService:
         """
         Attempt digital PDF text extraction first; if empty/insufficient,
         render pages to images and run either Tesseract OCR (printed) or
-        TrOCR (handwritten) page by page in order.
+        Tesseract (handwritten) page by page in order.
         """
         digital_text, is_scanned = ParserService.extract_text_from_pdf_bytes(pdf_bytes)
         if not is_scanned:
@@ -257,7 +261,7 @@ class ParserService:
             doc = fitz.open(stream=pdf_bytes, filetype="pdf")
             page_texts: List[str] = []
             page_confidences: List[float] = []
-            engine_label = "TrOCR handwriting recognition" if handwritten else "local Tesseract OCR"
+            engine_label = "Tesseract handwriting recognition" if handwritten else "local Tesseract OCR"
             warnings: List[str] = [f"Scanned PDF detected; applied {engine_label}."]
             MAX_OCR_PAGES = 50
 

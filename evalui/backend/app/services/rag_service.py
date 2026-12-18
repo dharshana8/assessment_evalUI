@@ -1,3 +1,4 @@
+from app.core.config import settings
 import json
 from typing import Any, Dict, List, Optional
 
@@ -29,6 +30,8 @@ class RAGService:
         doc = fitz.open(stream=pdf_bytes, filetype="pdf")
         pages: List[Dict[str, Any]] = []
         try:
+            if len(doc) > settings.MAX_PDF_PAGES:
+                raise ValueError("Reference PDF exceeds page limit")
             for idx, page in enumerate(doc):
                 text = page.get_text("text").strip()
                 if len(text) < 20:
@@ -40,7 +43,7 @@ class RAGService:
 
                         pix = page.get_pixmap(dpi=200)
                         img = Image.open(io.BytesIO(pix.tobytes("png")))
-                        ocr_text = pytesseract.image_to_string(img).strip()
+                        ocr_text = pytesseract.image_to_string(img, timeout=30).strip()
                         if ocr_text:
                             text = ocr_text
                     except Exception:
@@ -117,12 +120,15 @@ class RAGService:
         top_k: int = 5,
         min_score: float = 0.25,
     ) -> List[Dict[str, Any]]:
-        chunks = (
-            db.query(ReferenceChunk, ReferenceDocument.filename)
-            .join(ReferenceDocument, ReferenceChunk.document_id == ReferenceDocument.id)
+        raw_chunks = (
+            db.query(ReferenceChunk)
             .filter(ReferenceChunk.faculty_id == faculty_id)
             .all()
         )
+        doc_ids = list({c.document_id for c in raw_chunks})
+        docs = db.query(ReferenceDocument).filter(ReferenceDocument.id.in_(doc_ids)).all() if doc_ids else []
+        doc_names = {d.id: d.filename for d in docs}
+        chunks = [(c, doc_names.get(c.document_id, str())) for c in raw_chunks]
         if not chunks:
             return []
 

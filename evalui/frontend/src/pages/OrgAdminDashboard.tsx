@@ -32,6 +32,15 @@ export const OrgAdminDashboard: React.FC<OrgAdminDashboardProps> = ({ user, onNa
   const [studentsCount, setStudentsCount] = useState(0);
   const [assignmentsCount, setAssignmentsCount] = useState(0);
   const [evaluationsCount, setEvaluationsCount] = useState(0);
+  const [organizations, setOrganizations] = useState<Array<{
+    id: string;
+    name: string;
+    code: string;
+    domain: string;
+    staffCount: number;
+    studentCount: number;
+    totalCount: number;
+  }>>([]);
 
   const [healthInfo, setHealthInfo] = useState<any>(null);
 
@@ -48,9 +57,34 @@ export const OrgAdminDashboard: React.FC<OrgAdminDashboardProps> = ({ user, onNa
         const uList = usersList || [];
         setTotalUsersCount(uList.length);
 
-        const tutors = uList.filter((u: any) => u.role === 'STAFF' || u.role === 'TUTOR');
+        const tutors = uList.filter((u: any) => u.role === 'STAFF' || u.role === 'TUTOR' || u.role === 'INSTRUCTOR');
         const students = uList.filter((u: any) => u.role === 'STUDENT');
 
+        // Group users by college / organization domain
+        const orgMap: Record<string, {
+          id: string;
+          name: string;
+          code: string;
+          domain: string;
+          staffCount: number;
+          studentCount: number;
+          totalCount: number;
+        }> = {};
+
+        for (const u of uList) {
+          const domain = u.email && u.email.includes('@') ? u.email.split('@')[1].toLowerCase() : 'local';
+          const code = (u.organization_code || domain.split('.')[0] || 'ORG').toUpperCase();
+          const id = u.organization_id || `org_${code.toLowerCase()}`;
+          const name = u.organization_name || `${code} Institution`;
+          if (!orgMap[id]) {
+            orgMap[id] = { id, name, code, domain, staffCount: 0, studentCount: 0, totalCount: 0 };
+          }
+          orgMap[id].totalCount += 1;
+          if (u.role === 'STUDENT') orgMap[id].studentCount += 1;
+          if (u.role === 'STAFF' || u.role === 'TUTOR' || u.role === 'INSTRUCTOR') orgMap[id].staffCount += 1;
+        }
+
+        setOrganizations(Object.values(orgMap));
         setTutorsCount(tutors.length);
         setStudentsCount(students.length);
         setAssignmentsCount((asms || []).length);
@@ -78,14 +112,14 @@ export const OrgAdminDashboard: React.FC<OrgAdminDashboardProps> = ({ user, onNa
           <div className="flex items-center space-x-3">
             <span className="px-3 py-1 bg-mint-500/20 border border-mint-400/30 text-mint-300 rounded-full text-xs font-mono font-medium flex items-center gap-1.5">
               <Building2 className="w-3.5 h-3.5" />
-              System Admin Console • {orgCode}
+              Platform Admin Console • {organizations.length || 1} College{organizations.length === 1 ? '' : 's'}
             </span>
             <span className="px-3 py-1 bg-forest-700/60 border border-forest-600 text-emerald-200 rounded-full text-xs font-mono">
-              Domain: {orgDomain}
+              Multi-Institution • {orgCode} ({orgDomain})
             </span>
           </div>
           <h1 className="text-3xl md:text-4xl font-display font-bold tracking-tight text-white">
-            {orgName} Administration
+            EvalUI Platform Administration
           </h1>
           <p className="text-emerald-100/80 font-sans text-sm max-w-2xl">
             System management overview. Monitor real-time database user metrics and local NLP inference model health.
@@ -203,6 +237,63 @@ export const OrgAdminDashboard: React.FC<OrgAdminDashboardProps> = ({ user, onNa
           </div>
         </div>
 
+      </div>
+
+      {/* Registered Colleges & Organizations */}
+      <div className="bg-white rounded-3xl p-6 md:p-8 border border-forest-100 shadow-card space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-display font-bold text-forest-900">Registered Colleges &amp; Organizations</h2>
+            <p className="text-xs text-forest-600 mt-0.5">
+              All institutions onboarded to EvalUI, automatically grouped by email domain
+            </p>
+          </div>
+          <button
+            onClick={() => onNavigate('users')}
+            className="px-4 py-2 bg-forest-900 hover:bg-forest-800 text-white rounded-xl text-xs font-display font-semibold flex items-center space-x-2 transition-all self-start sm:self-auto"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Manage Users &amp; Login Support</span>
+          </button>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-forest-100 text-[11px] font-mono uppercase text-forest-500">
+                <th className="py-3 px-4">Institution</th>
+                <th className="py-3 px-4">Code / Domain</th>
+                <th className="py-3 px-4">Faculty / Staff</th>
+                <th className="py-3 px-4">Students</th>
+                <th className="py-3 px-4">Total Users</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-forest-50 text-xs">
+              {organizations.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-forest-500">
+                    No institutions registered yet.
+                  </td>
+                </tr>
+              ) : (
+                organizations.map((org) => (
+                  <tr key={org.id} className="hover:bg-forest-50/40 transition-colors">
+                    <td className="py-3 px-4 font-semibold text-forest-900">{org.name}</td>
+                    <td className="py-3 px-4 font-mono text-forest-700">
+                      <span className="px-2 py-0.5 rounded bg-mint-50 border border-mint-200 text-forest-800 mr-2 font-bold">
+                        {org.code}
+                      </span>
+                      {org.domain}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-forest-800">{org.staffCount}</td>
+                    <td className="py-3 px-4 font-mono text-forest-800">{org.studentCount}</td>
+                    <td className="py-3 px-4 font-mono font-bold text-forest-900">{org.totalCount}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* System Monitoring Card */}

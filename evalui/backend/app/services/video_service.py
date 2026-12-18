@@ -47,13 +47,16 @@ class VideoService:
                 f.write(video_bytes)
 
             cmd = [
-                "ffmpeg", "-y", "-i", video_path,
+                "ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-y", "-i", video_path,
                 "-vn",
                 "-t", str(settings.MAX_VIDEO_DURATION_SECONDS),
                 "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",
                 audio_path
             ]
-            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+            except subprocess.TimeoutExpired as exc:
+                raise VideoProcessingException("Media processing timed out.") from exc
             if proc.returncode != 0 or not os.path.exists(audio_path) or os.path.getsize(audio_path) == 0:
                 stderr_text = proc.stderr.decode("utf-8", errors="ignore").lower()
                 if "does not contain any stream" in stderr_text or "output file does not contain any stream" in stderr_text:

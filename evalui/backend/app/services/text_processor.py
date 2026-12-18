@@ -48,5 +48,5 @@ class TextProcessor:
         keywords = []
         for token in doc:
             if not token.is_stop and not token.is_punct and len(token.text) > 1:
-                keywords.append(token.lemma_)
+                keywords.append(token.lemma_ or token.lower_)
         return list(set(keywords))

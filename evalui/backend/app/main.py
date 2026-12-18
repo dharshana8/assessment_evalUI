@@ -6,7 +6,6 @@ from app.core.config import settings
 from app.core.logging_config import setup_logging, logger
 from app.core.model_manager import model_manager
 from app.database.database import init_db
-from app.database.mongodb import init_mongodb, close_mongodb
 from app.api.health_routes import router as health_router
 from app.api.assignment_routes import router as assignment_router
 from app.api.submission_routes import router as submission_router
@@ -21,9 +20,8 @@ setup_logging()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Initializing EvalUI Databases...")
+    logger.info("Initializing EvalUI Database (SQLite/SQLAlchemy)...")
     init_db()
-    await init_mongodb()
 
     logger.info("Launching background daemon thread for non-blocking AI model initialization...")
     init_thread = threading.Thread(target=model_manager.initialize_models, daemon=True)
@@ -32,7 +30,6 @@ async def lifespan(app: FastAPI):
     logger.info("FastAPI HTTP Server initialized instantly!")
     yield
     logger.info("Shutting down EvalUI Service...")
-    close_mongodb()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -43,7 +40,12 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

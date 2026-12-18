@@ -14,24 +14,11 @@ class HandwritingOCRException(Exception):
 
 class HandwritingOCRService:
     """
-    Dedicated local CPU handwriting OCR service using microsoft/trocr-small-handwritten.
-    Uses EXIF orientation correction, ruled-line removal, and horizontal projection
-    line segmentation so TrOCR receives clean single-line crops in reading order.
+    Dedicated local CPU handwriting OCR service using OpenCV preprocessing
+    and Tesseract OCR (--psm 7) over horizontal projection line crops.
     """
 
-    MODEL_NAME = os.getenv("HANDWRITING_OCR_MODEL", "microsoft/trocr-small-handwritten")
     LOW_CONFIDENCE_THRESHOLD = 50.0
-    _processor = None
-    _model = None
-
-    @classmethod
-    def _load_model(cls):
-        if cls._processor is None or cls._model is None:
-            from transformers import TrOCRProcessor, VisionEncoderDecoderModel
-            cls._processor = TrOCRProcessor.from_pretrained(cls.MODEL_NAME, use_fast=False)
-            cls._model = VisionEncoderDecoderModel.from_pretrained(cls.MODEL_NAME)
-            cls._model.eval()
-        return cls._processor, cls._model
 
     @staticmethod
     def segment_handwritten_lines(image_bytes: bytes) -> List[Image.Image]:
@@ -165,7 +152,7 @@ class HandwritingOCRService:
                     output_type=pytesseract.Output.DICT,
                     config="--psm 7"
                 )
-                text = pytesseract.image_to_string(line_img, config="--psm 7").strip()
+                text = " ".join(word.strip() for word in ocr_data["text"] if word.strip())
                 if text:
                     recognized_lines.append(text)
                     for conf in ocr_data.get("conf", []):

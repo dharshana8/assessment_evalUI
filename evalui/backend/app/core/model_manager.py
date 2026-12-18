@@ -58,10 +58,13 @@ class ModelManager:
 
     def initialize_models(self) -> None:
         """Non-blocking background initialization with lazy heavy package imports."""
-        if self.is_ready() or self.is_loading:
+        if self.is_ready():
             return
 
         with self._lock:
+            if self.is_ready():
+                return
+            self.error_message = None
             self.is_loading = True
             logger.info("Initializing Local CPU NLP Models in background...")
             start_total = time.time()

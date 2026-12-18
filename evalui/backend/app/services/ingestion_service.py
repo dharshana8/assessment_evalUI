@@ -76,11 +76,11 @@ class IngestionService:
         try:
             if fmt in ("PDF", "HANDWRITTEN_PDF"):
                 res = ParserService.extract_pdf_with_ocr_fallback(file_bytes, handwritten=handwritten)
-                method = "pymupdf_digital" if not res.get("is_scanned") else ("trocr_handwritten" if handwritten else "tesseract_ocr")
+                method = "pymupdf_digital" if not res.get("is_scanned") else ("tesseract_handwritten" if handwritten else "tesseract_ocr")
             elif fmt == "HANDWRITTEN_IMAGE":
                 res = HandwritingOCRService.recognize_handwriting_bytes(file_bytes)
                 res["input_type"] = "HANDWRITTEN_IMAGE"
-                method = "trocr_handwritten"
+                method = "tesseract_handwritten"
             elif fmt == "IMAGE":
                 res = ParserService.extract_text_from_image_bytes(file_bytes)
                 res["input_type"] = "IMAGE"

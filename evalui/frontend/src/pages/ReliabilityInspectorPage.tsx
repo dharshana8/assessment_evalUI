@@ -93,6 +93,9 @@ const CLAIM_STATUS_STYLES: Record<string, { label: string; badge: string; card: 
 };
 
 export const ReliabilityInspectorPage: React.FC = () => {
+  const [baseline, setBaseline] = useState<PS2VerifyResponse | null>(null);
+  const [checkedText, setCheckedText] = useState('');
+  const [compareMode, setCompareMode] = useState(false);
   const [responseText, setResponseText] = useState('');
   const [sourceContext, setSourceContext] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -117,6 +120,13 @@ export const ReliabilityInspectorPage: React.FC = () => {
         payload.source_context = [sourceContext.trim()];
       }
       const data = await api.verifyReliability(payload);
+      if (compareMode && payload.source_context) {
+        const withoutEvidence = await api.verifyReliability({ response_text: payload.response_text });
+        setBaseline(withoutEvidence);
+      } else {
+        setBaseline(null);
+      }
+      setCheckedText(payload.response_text);
       setResult(data);
     } catch (err: any) {
       const detail = err?.response?.data?.detail || err?.message || 'Verification request failed.';
@@ -152,6 +162,13 @@ export const ReliabilityInspectorPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <section className="rounded-3xl bg-[#112f3a] p-6 text-white shadow-panel md:p-8">
+        <p className="text-xs font-bold uppercase tracking-[.2em] text-[#8ddbd0]">EvalUI original feature</p>
+        <h2 className="mt-2 text-2xl font-display font-bold">Evidence gap lab</h2>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-200">See how a verdict changes when trusted evidence is present. Run both checks to reveal which claims depend on the source and which remain unresolved.</p>
+        <button type="button" onClick={() => setCompareMode(!compareMode)} aria-pressed={compareMode} className="mt-5 rounded-xl bg-[#a8e7ce] px-4 py-2 text-sm font-bold text-[#123b39] hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">{compareMode ? 'Evidence comparison on' : 'Turn on evidence comparison'}</button>
+      </section>
 
       {/* Input Section */}
       <form
@@ -221,6 +238,17 @@ export const ReliabilityInspectorPage: React.FC = () => {
       {/* Results Section */}
       {result && (
         <div className="space-y-6">
+          {baseline && (
+            <section className="rounded-3xl border border-[#bddbd4] bg-[#f2faf7] p-5 md:p-6" aria-label="Evidence comparison">
+              <h2 className="font-display text-lg font-bold text-[#173c42]">What did the source change?</h2>
+              <p className="mt-1 text-sm text-[#49666b]">The scores below are model estimates. Review each claim before using a verdict.</p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div className="rounded-2xl bg-white p-4 shadow-card"><p className="text-xs font-bold uppercase tracking-wide text-[#617a7e]">Without evidence</p><p className="mt-2 text-xl font-bold text-[#173c42]">{baseline.verdict.replace(/_/g, ' ')}</p></div>
+                <div className="rounded-2xl bg-white p-4 shadow-card"><p className="text-xs font-bold uppercase tracking-wide text-[#617a7e]">With evidence</p><p className="mt-2 text-xl font-bold text-[#173c42]">{result.verdict.replace(/_/g, ' ')}</p></div>
+              </div>
+              <ul className="mt-4 space-y-2 text-sm text-[#173c42]">{result.claims.filter(claim => claim.status !== baseline.claims.find(item => item.text === claim.text)?.status).map(claim => <li key={claim.claim_id} className="rounded-xl border border-[#d3e9e2] bg-white px-3 py-2"><strong>{claim.status.replace(/_/g, ' ')}</strong> · {claim.text}</li>)}</ul>
+            </section>
+          )}
           {/* Score Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <div className="bg-white rounded-2xl p-4 border border-forest-100 shadow-card">
@@ -297,6 +325,11 @@ export const ReliabilityInspectorPage: React.FC = () => {
               )}
             </div>
 
+            {result.flagged_spans.length > 0 && (
+              <blockquote className="whitespace-pre-wrap break-words rounded-xl bg-forest-50 p-4 leading-relaxed">
+                {renderEvidence(checkedText, result.flagged_spans)}
+              </blockquote>
+            )}
             {result.claims.length === 0 ? (
               <p className="text-sm text-forest-500">No claims extracted.</p>
             ) : (
@@ -391,3 +424,20 @@ export const ReliabilityInspectorPage: React.FC = () => {
     </div>
   );
 };
+
+
+function renderEvidence(text: string, spans: PS2FlaggedSpan[]) {
+  // Python offsets count Unicode code points, including astral characters.
+  const chars = Array.from(text);
+  let cursor = 0;
+  const parts: React.ReactNode[] = [];
+  for (const span of spans) {
+    parts.push(chars.slice(cursor, span.start_char).join(''));
+    parts.push(<mark key={span.start_char} title={span.explanation} className="bg-amber-200">
+      {chars.slice(span.start_char, span.end_char).join('')}
+    </mark>);
+    cursor = span.end_char;
+  }
+  parts.push(chars.slice(cursor).join(''));
+  return parts;
+}

@@ -1,3 +1,4 @@
+from app.api.uploads import read_upload
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.orm import Session
 from app.core.security import get_current_user
@@ -21,9 +22,15 @@ def submit_text(
     current_user=Depends(get_current_user),
 ):
     assignment = db.query(Assignment).filter(Assignment.id == payload.assignment_id).first()
+    if current_user.role == "STUDENT" and assignment and not assignment.is_published:
+        raise HTTPException(404, "Assignment not found")
+    if assignment and current_user.role in ("STAFF", "INSTRUCTOR") and assignment.created_by != current_user.id:
+        raise HTTPException(403, "Assignment belongs to another instructor")
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found")
 
+    if not payload.content.strip():
+        raise HTTPException(400, "Answer cannot be blank")
     submission = Submission(
         assignment_id=payload.assignment_id,
         student_id=current_user.id if current_user.role == "STUDENT" else (payload.student_id or "STUDENT_001"),
@@ -42,16 +49,21 @@ async def submit_pdf(
     student_id: str = Form("STUDENT_001"),
     handwritten: bool = Form(False),
     file: UploadFile = File(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
     assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
+    if current_user.role == "STUDENT" and assignment and not assignment.is_published:
+        raise HTTPException(404, "Assignment not found")
+    if assignment and current_user.role in ("STAFF", "INSTRUCTOR") and assignment.created_by != current_user.id:
+        raise HTTPException(403, "Assignment belongs to another instructor")
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found")
 
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported")
 
-    pdf_bytes = await file.read()
+    pdf_bytes = await read_upload(file)
     if len(pdf_bytes) == 0:
         raise HTTPException(status_code=400, detail="Uploaded PDF file is empty")
 
@@ -68,7 +80,7 @@ async def submit_pdf(
 
     submission = Submission(
         assignment_id=assignment_id,
-        student_id=student_id,
+        student_id=current_user.id if current_user.role == "STUDENT" else student_id,
         input_type=ocr_res["input_type"],
         original_filename=file.filename,
         content=ocr_res["text"]
@@ -96,9 +108,14 @@ async def submit_image(
     student_id: str = Form("STUDENT_001"),
     handwritten: bool = Form(False),
     file: UploadFile = File(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
     assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
+    if current_user.role == "STUDENT" and assignment and not assignment.is_published:
+        raise HTTPException(404, "Assignment not found")
+    if assignment and current_user.role in ("STAFF", "INSTRUCTOR") and assignment.created_by != current_user.id:
+        raise HTTPException(403, "Assignment belongs to another instructor")
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found")
 
@@ -108,7 +125,7 @@ async def submit_image(
             detail=f"Unsupported image format. Supported formats: {', '.join(SUPPORTED_IMAGE_EXTENSIONS)}"
         )
 
-    image_bytes = await file.read()
+    image_bytes = await read_upload(file)
     if len(image_bytes) == 0:
         raise HTTPException(status_code=400, detail="Uploaded image file is empty")
 
@@ -130,7 +147,7 @@ async def submit_image(
 
     submission = Submission(
         assignment_id=assignment_id,
-        student_id=student_id,
+        student_id=current_user.id if current_user.role == "STUDENT" else student_id,
         input_type=input_type,
         original_filename=file.filename,
         content=ocr_res["text"]
@@ -157,9 +174,14 @@ async def submit_audio(
     assignment_id: str = Form(...),
     student_id: str = Form("STUDENT_001"),
     file: UploadFile = File(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
     assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
+    if current_user.role == "STUDENT" and assignment and not assignment.is_published:
+        raise HTTPException(404, "Assignment not found")
+    if assignment and current_user.role in ("STAFF", "INSTRUCTOR") and assignment.created_by != current_user.id:
+        raise HTTPException(403, "Assignment belongs to another instructor")
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found")
 
@@ -169,7 +191,7 @@ async def submit_audio(
             detail=f"Unsupported audio format. Supported formats: {', '.join(SUPPORTED_AUDIO_EXTENSIONS)}"
         )
 
-    audio_bytes = await file.read()
+    audio_bytes = await read_upload(file)
     if len(audio_bytes) == 0:
         raise HTTPException(status_code=400, detail="Uploaded audio file is empty")
 
@@ -186,7 +208,7 @@ async def submit_audio(
 
     submission = Submission(
         assignment_id=assignment_id,
-        student_id=student_id,
+        student_id=current_user.id if current_user.role == "STUDENT" else student_id,
         input_type="AUDIO",
         original_filename=file.filename,
         content=res["text"]
@@ -215,9 +237,14 @@ async def submit_video(
     assignment_id: str = Form(...),
     student_id: str = Form("STUDENT_001"),
     file: UploadFile = File(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
     assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
+    if current_user.role == "STUDENT" and assignment and not assignment.is_published:
+        raise HTTPException(404, "Assignment not found")
+    if assignment and current_user.role in ("STAFF", "INSTRUCTOR") and assignment.created_by != current_user.id:
+        raise HTTPException(403, "Assignment belongs to another instructor")
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found")
 
@@ -227,7 +254,7 @@ async def submit_video(
             detail=f"Unsupported video format. Supported formats: {', '.join(SUPPORTED_VIDEO_EXTENSIONS)}"
         )
 
-    video_bytes = await file.read()
+    video_bytes = await read_upload(file)
     if len(video_bytes) == 0:
         raise HTTPException(status_code=400, detail="Uploaded video file is empty")
 
@@ -244,7 +271,7 @@ async def submit_video(
 
     submission = Submission(
         assignment_id=assignment_id,
-        student_id=student_id,
+        student_id=current_user.id if current_user.role == "STUDENT" else student_id,
         input_type="VIDEO",
         original_filename=file.filename,
         content=res["text"]
@@ -281,7 +308,7 @@ async def preview_ocr(
     if not file.filename:
         raise HTTPException(status_code=400, detail="Filename is required")
 
-    file_bytes = await file.read()
+    file_bytes = await read_upload(file)
     try:
         res = IngestionService.ingest(
             filename=file.filename,

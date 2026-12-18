@@ -38,6 +38,9 @@ def verify_response(request: VerifyRequest) -> VerifyResponse:
     elif isinstance(request.source_context, str) and request.source_context.strip():
         normalized_source = request.source_context.strip()
 
+    if len(request.response_text) > 12000 or len(normalized_source or "") > 100000:
+        raise HTTPException(413, "Split the response or evidence into smaller passages.")
+
     try:
         result = _ps2_service.verify(
             response_text=request.response_text,
@@ -49,6 +52,6 @@ def verify_response(request: VerifyRequest) -> VerifyResponse:
     except Exception as exc:
         logger.exception("PS2 verification failed unexpectedly")
         raise HTTPException(
-            status_code=500,
-            detail=f"Verification service error: {exc}",
+            status_code=503,
+            detail="Verification unavailable. Check model readiness.",
         ) from exc

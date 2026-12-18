@@ -69,7 +69,7 @@ def test_unified_ingestion_all_seven_formats_reach_evaluation_engine():
     ):
         res_hw = IngestionService.ingest(filename="hw.jpg", file_bytes=b"fake-jpg", handwritten=True)
     assert res_hw["input_type"] == "HANDWRITTEN_IMAGE"
-    assert res_hw["extraction_method"] == "trocr_handwritten"
+    assert res_hw["extraction_method"] == "tesseract_handwritten"
 
     # 6. Audio
     with patch.object(

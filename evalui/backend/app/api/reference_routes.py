@@ -1,3 +1,4 @@
+from app.api.uploads import read_upload
 import hashlib
 from typing import List
 
@@ -25,7 +26,7 @@ async def upload_reference_pdf(
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
-    pdf_bytes = await file.read()
+    pdf_bytes = await read_upload(file)
     if not pdf_bytes:
         raise HTTPException(status_code=400, detail="Uploaded PDF file is empty.")
 

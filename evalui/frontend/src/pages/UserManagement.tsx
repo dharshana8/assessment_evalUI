@@ -1,3 +1,4 @@
+import { api } from '../services/api';
 import React, { useState } from 'react';
 import { 
   Users, 
@@ -48,28 +49,61 @@ export const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) =
   // User Database (loaded dynamically from database)
   const [users, setUsers] = useState<UserRecord[]>([]);
 
-  React.useEffect(() => {
-    const loadUsers = async () => {
-      try {
-        const uList = await api.listUsers();
-        if (Array.isArray(uList)) {
-          setUsers(uList.map((u: any) => ({
-            id: u.id,
-            name: u.name,
-            email: u.email,
-            role: u.role,
-            department: u.department || 'CSBS',
-            batch: u.batch,
-            status: 'Active',
-            parsedAutomatically: true
-          })));
-        }
-      } catch (e) {
-        console.error('Failed to load database users:', e);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [newRole, setNewRole] = useState<'STAFF' | 'INSTRUCTOR' | 'STUDENT' | 'ORG_ADMIN'>('STAFF');
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const loadUsers = async () => {
+    try {
+      const uList = await api.listUsers();
+      if (Array.isArray(uList)) {
+        setUsers(uList.map((u: any) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          role: u.role,
+          department: u.department || (u.role === 'PLATFORM_ADMIN' || u.role === 'ORG_ADMIN' ? '—' : 'General'),
+          batch: u.batch,
+          status: 'Active',
+          parsedAutomatically: true
+        })));
       }
-    };
+    } catch (e) {
+      console.error('Failed to load database users:', e);
+    }
+  };
+
+  React.useEffect(() => {
     loadUsers();
   }, []);
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateError(null);
+    setCreatingUser(true);
+    try {
+      await api.adminCreateUser({
+        name: newName,
+        email: newEmail,
+        password: newPassword,
+        role: newRole,
+      });
+      setShowAddModal(false);
+      setNewName('');
+      setNewEmail('');
+      setNewPassword('');
+      setNewRole('STAFF');
+      await loadUsers();
+    } catch (err: any) {
+      setCreateError(err?.response?.data?.detail || 'Failed to create user.');
+    } finally {
+      setCreatingUser(false);
+    }
+  };
 
   // Filter Users
   const filteredUsers = users.filter((u) => {
@@ -103,7 +137,10 @@ export const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) =
             <Upload className="w-4 h-4 text-forest-600" />
             <span>Bulk CSV Import</span>
           </button>
-          <button className="flex items-center space-x-2 bg-mint-500 hover:bg-mint-400 text-forest-950 font-display font-semibold text-xs px-4 py-2.5 rounded-xl shadow-md transition-all">
+          <button
+            onClick={() => { setCreateError(null); setShowAddModal(true); }}
+            className="flex items-center space-x-2 bg-mint-500 hover:bg-mint-400 text-forest-950 font-display font-semibold text-xs px-4 py-2.5 rounded-xl shadow-md transition-all"
+          >
             <Plus className="w-4 h-4 stroke-[3]" />
             <span>Add Single User</span>
           </button>
@@ -328,6 +365,103 @@ export const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) =
           <span className="font-mono text-[11px]">Organization: {currentUser?.organization_name || 'SECE'}</span>
         </div>
       </div>
+
+      {/* Add Single User Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-forest-100 space-y-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-display font-bold text-forest-900">Create User Account</h3>
+                <p className="text-xs text-forest-600 mt-0.5">Add Staff, Faculty, Student, or Org Admin</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="text-slate-400 hover:text-slate-700 text-sm font-bold px-2 py-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            {createError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3 rounded-xl text-xs">
+                {createError}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateUser} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-forest-900 mb-1">Role</label>
+                <select
+                  value={newRole}
+                  onChange={(e) => setNewRole(e.target.value as any)}
+                  className="w-full bg-forest-50/40 border border-forest-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-900 focus:outline-none focus:border-mint-500"
+                >
+                  <option value="STAFF">Faculty / Staff (STAFF)</option>
+                  <option value="INSTRUCTOR">Instructor (INSTRUCTOR)</option>
+                  <option value="STUDENT">Student (STUDENT)</option>
+                  <option value="ORG_ADMIN">College Admin (ORG_ADMIN)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-forest-900 mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="e.g. Dr. Priya Sharma"
+                  className="w-full bg-forest-50/40 border border-forest-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-900 focus:outline-none focus:border-mint-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-forest-900 mb-1">Institutional Email</label>
+                <input
+                  type="email"
+                  required
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder="e.g. priya@sece.ac.in"
+                  className="w-full bg-forest-50/40 border border-forest-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-900 font-mono focus:outline-none focus:border-mint-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-forest-900 mb-1">Password (min 6 chars)</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full bg-forest-50/40 border border-forest-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-900 font-mono focus:outline-none focus:border-mint-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end space-x-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  className="px-4 py-2 rounded-xl border border-forest-200 text-xs font-semibold text-forest-700 hover:bg-forest-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingUser}
+                  className="px-5 py-2 rounded-xl bg-forest-900 hover:bg-forest-800 text-white text-xs font-display font-semibold disabled:opacity-50"
+                >
+                  {creatingUser ? 'Creating...' : 'Create User'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
     </div>
   );
