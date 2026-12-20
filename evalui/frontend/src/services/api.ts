@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Assignment, EvaluationResultData } from '../types/evaluation';
+import { Assignment, EvaluationResultData, QuestionType } from '../types/evaluation';
 
 const API_BASE = '/api/v1';
 
@@ -279,7 +279,14 @@ export const api = {
     title: string;
     subject: string;
     instructions?: string;
-    questions: { question_text: string; reference_answer: string; max_marks: number; topic?: string }[];
+    questions: {
+      question_text: string;
+      reference_answer: string;
+      max_marks: number;
+      topic?: string;
+      question_type?: QuestionType;
+      rubric_criteria?: { description: string; max_marks: number; keywords?: string[] }[];
+    }[];
   }) => {
     const res = await axios.post(`${API_BASE}/faculty/assessments`, payload);
     return res.data;

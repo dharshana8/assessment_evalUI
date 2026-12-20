@@ -73,8 +73,30 @@ export const EvaluationResult: React.FC<EvaluationResultProps> = ({
   const reliabilityStatus = data.reliability?.status || 'RELIABLE';
   const reliabilityScore = data.reliability?.score ?? 0.95;
   const duplicateFlag = data.duplicate?.flag || false;
-  const confidenceLevel = data.confidence?.level || 'HIGH';
-  const confidenceScore = data.confidence?.score ?? 0.88;
+  const confidenceLevel = data.confidence?.confidence_level || data.confidence?.level || 'HIGH';
+  const confidenceScore = data.confidence?.confidence_score ?? data.confidence?.score ?? 0.88;
+  const confidenceReasons = data.confidence?.reasons || [];
+
+  const hasDescriptive = data.criteria.some(
+    (c) => !c.evaluator_type || c.evaluator_type.toUpperCase() === 'DESCRIPTIVE'
+  );
+  const hasMathematical = data.criteria.some(
+    (c) =>
+      c.evaluator_type?.toUpperCase() === 'MATHEMATICAL' ||
+      (c.status || '').startsWith('MATHEMATICAL_')
+  );
+  const isPureMathematical = hasMathematical && !hasDescriptive;
+  const reviewRequired =
+    Boolean(data.confidence?.review_required) ||
+    data.criteria.some((c) =>
+      [
+        'MATHEMATICAL_REVIEW_REQUIRED',
+        'MATHEMATICAL_UNAPPROVED_REF',
+        'OCR_REVIEW_REQUIRED',
+        'NOT_IMPLEMENTED',
+        'REFERENCE_REVIEW_REQUIRED',
+      ].includes(c.status)
+    );
 
   return (
     <div className="space-y-6 animate-fadeIn pb-12 font-sans">
@@ -160,8 +182,33 @@ export const EvaluationResult: React.FC<EvaluationResultProps> = ({
             <span>2. Private Reference Answer (Faculty Only)</span>
           </div>
           <p className="text-xs md:text-sm text-forest-800 leading-relaxed font-sans bg-forest-50/60 p-4 rounded-2xl border border-forest-100">
-            Standard rubric reference answer used by local NLP engine for semantic and entailment alignment verification.
+            {isPureMathematical
+              ? 'Faculty-approved reference answer used by the symbolic and numerical mathematical evaluator.'
+              : hasMathematical
+              ? 'Faculty-approved reference answer used by the local NLP and mathematical evaluation engines.'
+              : 'Standard rubric reference answer used by local NLP engine for semantic and entailment alignment verification.'}
           </p>
+        </div>
+      )}
+
+      {/* REVIEW REQUIRED BANNER */}
+      {reviewRequired && (
+        <div className="rounded-3xl border border-amber-300 bg-amber-50 p-5 text-amber-950 shadow-card flex items-start space-x-3">
+          <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+          <div className="space-y-1 text-xs md:text-sm">
+            <p className="font-display font-bold text-amber-900">Manual Review Required</p>
+            {confidenceReasons.length > 0 ? (
+              <ul className="list-disc pl-4 space-y-0.5 text-amber-800">
+                {confidenceReasons.map((reason, idx) => (
+                  <li key={idx}>{reason}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-amber-800">
+                One or more criteria require instructor review (e.g., low OCR confidence, unapproved reference, or unparseable expression).
+              </p>
+            )}
+          </div>
         </div>
       )}
 
@@ -172,7 +219,13 @@ export const EvaluationResult: React.FC<EvaluationResultProps> = ({
             <ShieldCheck className="w-4 h-4 text-forest-700" />
             <span>3. Audit Signals & Reliability</span>
           </div>
-          <span className="text-xs font-mono text-forest-500">Local NLP Inspection</span>
+          <span className="text-xs font-mono text-forest-500">
+            {isPureMathematical
+              ? 'Mathematical Symbolic & Numeric Inspection'
+              : hasMathematical
+              ? 'Hybrid (NLP + Mathematical) Inspection'
+              : 'Local NLP Inspection'}
+          </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs font-mono font-semibold">
@@ -193,7 +246,7 @@ export const EvaluationResult: React.FC<EvaluationResultProps> = ({
           }`}>
             <span className="block text-[10px] uppercase opacity-80">Reference Reliability</span>
             <div className="text-xl font-display font-bold">
-              {(reliabilityScore * 100).toFixed(0)}%
+              {reliabilityStatus === 'NOT_APPLICABLE' ? 'N/A' : `${(reliabilityScore * 100).toFixed(0)}%`}
             </div>
             <span className="text-[10px] font-bold block">{reliabilityStatus}</span>
           </div>
@@ -228,12 +281,28 @@ export const EvaluationResult: React.FC<EvaluationResultProps> = ({
         
         {/* Left 5 Cols: Student Answer & Evidence Highlighting */}
         <div className="lg:col-span-5 space-y-4">
-          <EvidenceViewer
-            sentences={data.sentences}
-            criteria={data.criteria}
-            selectedSentenceId={selectedSentenceId}
-            onSelectSentence={handleSentenceClick}
-          />
+          {isPureMathematical ? (
+            <div className="glass-panel rounded-3xl p-6 shadow-2xl border border-brand-light/30 space-y-4">
+              <div className="flex items-center justify-between border-b border-brand-light/20 pb-3">
+                <h3 className="text-heading font-display font-semibold text-white">
+                  Student Mathematical Submission
+                </h3>
+                <span className="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-brand/30 text-brand-lighter border border-brand-light/30">
+                  MATHEMATICAL
+                </span>
+              </div>
+              <pre className="bg-brand-navy/80 border border-brand-light/20 rounded-2xl p-4 text-sm font-mono text-slate-100 whitespace-pre-wrap break-words max-h-[520px] overflow-y-auto">
+                {data.student_answer || 'No student response recorded.'}
+              </pre>
+            </div>
+          ) : (
+            <EvidenceViewer
+              sentences={data.sentences}
+              criteria={data.criteria}
+              selectedSentenceId={selectedSentenceId}
+              onSelectSentence={handleSentenceClick}
+            />
+          )}
         </div>
 
         {/* Right 7 Cols: Rubric Criteria & Specific Feedback Cards */}
@@ -244,9 +313,19 @@ export const EvaluationResult: React.FC<EvaluationResultProps> = ({
               <span>Rubric Criterion Evaluation ({data.criteria.length} Items)</span>
             </h3>
             <div className="flex items-center space-x-2 text-[11px] font-sans font-bold">
-              <span className="px-2 py-0.5 bg-mint-50 text-forest-900 rounded border border-mint-200">Green: Supported</span>
-              <span className="px-2 py-0.5 bg-amber-50 text-amber-900 rounded border border-amber-200">Yellow: Partial</span>
-              <span className="px-2 py-0.5 bg-rose-50 text-rose-900 rounded border border-rose-200">Red: Contradicted</span>
+              {isPureMathematical ? (
+                <>
+                  <span className="px-2 py-0.5 bg-mint-50 text-forest-900 rounded border border-mint-200">Green: Full Marks</span>
+                  <span className="px-2 py-0.5 bg-amber-50 text-amber-900 rounded border border-amber-200">Yellow: Partial / Review</span>
+                  <span className="px-2 py-0.5 bg-rose-50 text-rose-900 rounded border border-rose-200">Red: 0 Marks</span>
+                </>
+              ) : (
+                <>
+                  <span className="px-2 py-0.5 bg-mint-50 text-forest-900 rounded border border-mint-200">Green: Supported</span>
+                  <span className="px-2 py-0.5 bg-amber-50 text-amber-900 rounded border border-amber-200">Yellow: Partial</span>
+                  <span className="px-2 py-0.5 bg-rose-50 text-rose-900 rounded border border-rose-200">Red: Contradicted</span>
+                </>
+              )}
             </div>
           </div>
 

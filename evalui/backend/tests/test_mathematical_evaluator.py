@@ -630,3 +630,149 @@ class TestMathematicalResultContract:
         )
         expected = round(sum(c["awarded_marks"] for c in result["criteria"]), 2)
         assert result["total_score"] == expected
+
+
+# ---------------------------------------------------------------------------
+# Phase 1 validation defect regression tests (Bug Fix 1 & Bug Fix 2)
+# ---------------------------------------------------------------------------
+
+class TestPhase1ValidationBugFixes:
+    def test_req1_wrong_solution_with_same_variable_rejected(self):
+        """Req 1: x = 6 against reference x = 5 must reject final answer."""
+        result = _evaluate("x = 6", "x = 5")
+        crit = result["criteria"][0]
+        assert crit["final_answer_match"] is False
+        assert crit["awarded_marks"] == 0.0
+
+    def test_req1_bare_variable_and_distinct_symbols_rejected(self):
+        """Req 1: standalone variable x or distinct symbolic diff must not match concrete refs."""
+        assert _evaluate("x", "x = 5")["criteria"][0]["final_answer_match"] is False
+        assert _evaluate("x - y", "0")["criteria"][0]["final_answer_match"] is False
+
+    def test_req2_exact_variable_solution_accepted(self):
+        """Req 2: x = 5 against reference x = 5 must accept final answer."""
+        result = _evaluate("x = 5", "x = 5")
+        crit = result["criteria"][0]
+        assert crit["final_answer_match"] is True
+        assert crit["awarded_marks"] == 4.0
+
+    def test_req3_correct_working_incorrect_final_awards_working_only(self):
+        """Req 3: correct working with incorrect final answer awards working marks only."""
+        rubric = [
+            {"id": "c1", "description": "Formula: F = m * a", "max_marks": 2.0, "keywords": ["F", "m", "a"]},
+            {"id": "c2", "description": "Final answer: F = 12", "max_marks": 2.0, "keywords": []},
+        ]
+        result = _evaluate("F = m * a\nF = 3 * 4\nF = 11", "12", rubric=rubric)
+        c1 = next(c for c in result["criteria"] if c["criterion_id"] == "c1")
+        c2 = next(c for c in result["criteria"] if c["criterion_id"] == "c2")
+        assert c1["awarded_marks"] > 0.0
+        assert c2["final_answer_match"] is False
+        assert c2["awarded_marks"] == 0.0
+        assert result["total_score"] < result["max_score"]
+
+    def test_req4_intermediate_calculation_does_not_satisfy_final_answer(self):
+        """Req 4: intermediate 3*4=12 must not award final-answer marks when last line is 11."""
+        for student in (
+            "F = m * a\nF = 3 * 4\nF = 11",
+            "F = m * a\nF = 3 * 4\nTherefore F = 11 N.",
+        ):
+            result = _evaluate(student, "12", rubric=_make_rubric("Final answer", max_marks=4.0))
+            crit = result["criteria"][0]
+            assert crit["final_answer_match"] is False
+            assert crit["awarded_marks"] == 0.0
+
+    def test_req5_correct_final_answer_with_valid_working(self):
+        """Req 5: correct working and correct final answer awards appropriate marks."""
+        rubric = [
+            {"id": "c1", "description": "Show working: F = m * a", "max_marks": 2.0, "keywords": ["F", "m", "a"]},
+            {"id": "c2", "description": "Final answer: F = 12", "max_marks": 2.0, "keywords": []},
+        ]
+        result = _evaluate("F = m * a\nF = 3 * 4\nF = 12", "12", rubric=rubric)
+        c1 = next(c for c in result["criteria"] if c["criterion_id"] == "c1")
+        c2 = next(c for c in result["criteria"] if c["criterion_id"] == "c2")
+        assert c1["awarded_marks"] > 0.0
+        assert c2["final_answer_match"] is True
+        assert c2["awarded_marks"] == 2.0
+
+    def test_req6_equivalent_forms_continue_working(self):
+        """Req 6: equivalent fractions, decimals, and algebraic expressions still work."""
+        assert _evaluate("0.5", "1/2")["criteria"][0]["awarded_marks"] == 4.0
+        assert _evaluate("6/4", "1.5")["criteria"][0]["awarded_marks"] == 4.0
+        assert _evaluate("x**2 + 2*x + 1", "(x+1)**2")["criteria"][0]["awarded_marks"] == 4.0
+        assert _evaluate("2*(x + 2)", "2*x + 4")["criteria"][0]["awarded_marks"] == 4.0
+
+    def test_req7_unit_checks_and_ocr_gate_continue_working(self):
+        """Req 7: unit checks and OCR confidence gate continue working."""
+        unit_rubric = [{"id": "c1", "description": "Answer in m/s", "max_marks": 4.0, "keywords": []}]
+        ok_unit = _evaluate("9.8 m/s", "9.8", rubric=unit_rubric)
+        wrong_unit = _evaluate("9.8 km", "9.8", rubric=unit_rubric)
+        missing_unit = _evaluate("9.8", "9.8", rubric=unit_rubric)
+        assert ok_unit["criteria"][0]["awarded_marks"] == 4.0
+        assert wrong_unit["criteria"][0]["awarded_marks"] == 2.0
+        assert missing_unit["criteria"][0]["awarded_marks"] == 2.0
+
+        low_ocr = _evaluate("42", "42", ocr_confidence=OCR_CONFIDENCE_THRESHOLD - 1.0)
+        assert low_ocr["criteria"][0]["status"] == STATUS_OCR_REVIEW_REQUIRED
+        assert low_ocr["criteria"][0]["awarded_marks"] == 0.0
+
+
+# ---------------------------------------------------------------------------
+# Final-answer criterion isolation from step-evidence partial credit
+# ---------------------------------------------------------------------------
+
+class TestFinalAnswerStepIsolation:
+    def test_a_final_answer_criterion_x6_gets_zero_marks(self):
+        """A: Criterion 'Final answer: x = 5', student final answer x = 6 -> 0 marks."""
+        rubric = [{"id": "c1", "description": "Final answer: x = 5", "max_marks": 2.0, "keywords": []}]
+        student = "2*x + 5 = 15\n2*x = 10\nx = 6"
+        result = _evaluate(student, "x = 5", rubric=rubric)
+        crit = result["criteria"][0]
+        assert crit["final_answer_match"] is False
+        assert crit["awarded_marks"] == 0.0
+
+    def test_b_final_answer_criterion_x5_gets_full_marks(self):
+        """B: Criterion 'Final answer: x = 5', student final answer x = 5 -> full marks."""
+        rubric = [{"id": "c1", "description": "Final answer: x = 5", "max_marks": 2.0, "keywords": []}]
+        student = "2*x + 5 = 15\n2*x = 10\nx = 5"
+        result = _evaluate(student, "x = 5", rubric=rubric)
+        crit = result["criteria"][0]
+        assert crit["final_answer_match"] is True
+        assert crit["awarded_marks"] == 2.0
+
+    def test_c_correct_working_wrong_final_retains_working_marks_zero_final(self):
+        """C: Correct working with incorrect final answer -> working marks retained, final zero."""
+        rubric = [
+            {"id": "c1", "description": "Write equation: 2*x + 5 = 15", "max_marks": 1.0, "keywords": ["2*x", "15"]},
+            {"id": "c2", "description": "Subtract 5: 2*x = 10", "max_marks": 1.0, "keywords": ["2*x", "10"]},
+            {"id": "c3", "description": "Divide by 2", "max_marks": 1.0, "keywords": ["x"]},
+            {"id": "c4", "description": "Final answer: x = 5", "max_marks": 2.0, "keywords": ["5"]},
+        ]
+        student = "2*x + 5 = 15\n2*x = 10\nx = 6"
+        result = _evaluate(student, "x = 5", rubric=rubric)
+        by_id = {c["criterion_id"]: c for c in result["criteria"]}
+        assert by_id["c1"]["awarded_marks"] > 0.0
+        assert by_id["c2"]["awarded_marks"] > 0.0
+        assert by_id["c3"]["awarded_marks"] > 0.0
+        assert by_id["c4"]["final_answer_match"] is False
+        assert by_id["c4"]["awarded_marks"] == 0.0
+
+    def test_d_genuine_partial_working_criterion_still_earns_partial_marks(self):
+        """D: Genuine partial working criterion retains partial credit."""
+        rubric = [{"id": "c1", "description": "Formula: y = m*x + c", "max_marks": 4.0, "keywords": ["y", "m", "c"]}]
+        result = _evaluate("y = m * something", "y = m*x + c", rubric=rubric)
+        crit = result["criteria"][0]
+        assert 0.0 < crit["awarded_marks"] < crit["max_marks"]
+
+    def test_e_earlier_expected_number_does_not_trigger_final_partial_credit(self):
+        """E: Intermediate expected number appearing earlier does not give final-answer partial credit."""
+        rubric = [
+            {"id": "c1", "description": "Substitute values: a = 7, b = 5", "max_marks": 2.0, "keywords": ["7", "5"]},
+            {"id": "c2", "description": "Final answer: y = 12", "max_marks": 2.0, "keywords": ["12"]},
+        ]
+        student = "y = 7 + 5\ny = 12 - 1\ny = 11"
+        result = _evaluate(student, "y = 12", rubric=rubric)
+        by_id = {c["criterion_id"]: c for c in result["criteria"]}
+        assert by_id["c1"]["awarded_marks"] > 0.0
+        assert by_id["c2"]["final_answer_match"] is False
+        assert by_id["c2"]["awarded_marks"] == 0.0
+

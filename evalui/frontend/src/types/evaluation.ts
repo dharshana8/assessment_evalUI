@@ -1,3 +1,18 @@
+export type QuestionType = 'DESCRIPTIVE' | 'MATHEMATICAL' | 'WORKFLOW' | 'STRUCTURED';
+
+export type CriterionStatus =
+  | 'ENTAILED'
+  | 'PARTIAL'
+  | 'CONTRADICTED'
+  | 'UNSUPPORTED'
+  | 'REFERENCE_REVIEW_REQUIRED'
+  | 'MATHEMATICAL_EVALUATED'
+  | 'MATHEMATICAL_REVIEW_REQUIRED'
+  | 'MATHEMATICAL_UNAPPROVED_REF'
+  | 'OCR_REVIEW_REQUIRED'
+  | 'NOT_IMPLEMENTED'
+  | (string & {});
+
 export interface RubricCriterion {
   id?: string;
   description: string;
@@ -30,19 +45,31 @@ export interface CriterionEvaluation {
   id: string;
   criterion_id: string;
   description: string;
+  criterion_name?: string | null;
   max_marks: number;
   awarded_marks: number;
   semantic_score: number;
   entailment_score: number;
   contradiction_probability: number;
   lexical_score: number;
-  status: 'ENTAILED' | 'PARTIAL' | 'CONTRADICTED' | 'UNSUPPORTED';
+  evidence_strength?: number | null;
+  status: CriterionStatus;
   evidence?: Evidence | null;
+  supporting_evidence?: string | null;
   missing_concepts: string[];
+  contradiction_detail?: string | null;
+  improvement_suggestion?: string | null;
+  scoring_reason?: string | null;
   keyword_stuffing_detected: boolean;
   feedback: string;
   override_score?: number | null;
   override_reason?: string | null;
+  evaluator_type?: string | null;
+  final_answer_match?: boolean | null;
+  unit_check_passed?: boolean | null;
+  expected_unit?: string | null;
+  review_required?: boolean | null;
+  review_reason?: string | null;
 }
 
 export interface SentenceStruct {
@@ -81,7 +108,10 @@ export interface EvaluationResultData {
   confidence?: {
     score?: number;
     level?: string;
+    confidence_score?: number;
+    confidence_level?: string;
     review_required?: boolean;
+    reasons?: string[];
   };
   created_at: string;
 }

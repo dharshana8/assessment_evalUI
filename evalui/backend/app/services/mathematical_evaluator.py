@@ -180,13 +180,16 @@ def _expressions_equivalent(
         diff = simplify(student_expr - reference_expr)
         if diff == 0:
             return True
-        # Numerical fallback: evaluate at x=1.23456789 (unlikely to be a root)
+        # Numerical fallback: evaluate with distinct test values per free symbol
         free = diff.free_symbols
         if not free:
             val = float(sympy_N(diff))
             return abs(val) < tolerance
-        # For expressions with free symbols, substitute a test value
-        test_point = {sym: sympy.Rational(123456789, 100000000) for sym in free}
+        # Assign distinct rational values per symbol so distinct variables cannot cancel
+        test_point = {
+            sym: sympy.Rational(123456789 + idx * 104729, 100000000)
+            for idx, sym in enumerate(sorted(free, key=lambda s: s.name))
+        }
         val = float(sympy_N(diff.subs(test_point)))
         return abs(val) < tolerance
     except Exception:
@@ -229,6 +232,18 @@ def _criterion_requires_unit(criterion_desc: str, keywords: List[str]) -> Option
     return None
 
 
+_FINAL_ANSWER_CRITERION_RE = re.compile(
+    r"\bfinal\s+(?:answer|result|value|solution|output)\b"
+    r"|^\s*(?:correct|exact|numerical|stated)?\s*answer\b",
+    re.IGNORECASE,
+)
+
+
+def _is_final_answer_criterion(criterion_desc: str) -> bool:
+    """Return True when a rubric criterion explicitly evaluates the final answer."""
+    return bool(_FINAL_ANSWER_CRITERION_RE.search(criterion_desc or ""))
+
+
 def _find_step_evidence(
     student_text: str,
     criterion_desc: str,
@@ -256,9 +271,11 @@ def _find_step_evidence(
             return True, f"Keyword '{kw}' found in student answer."
 
     # Numeric token check: numbers from the criterion should appear in the answer
-    crit_numbers = re.findall(r"\b\d+(?:\.\d+)?\b", crit_lower)
+    # as standalone numbers (e.g. '5' must not match inside '15').
+    crit_numbers = re.findall(r"(?<!\d)\d+(?:\.\d+)?(?!\d)", crit_lower)
     if crit_numbers:
-        found_nums = [n for n in crit_numbers if n in student_text]
+        student_numbers = set(re.findall(r"(?<!\d)\d+(?:\.\d+)?(?!\d)", student_text))
+        found_nums = [n for n in crit_numbers if n in student_numbers]
         if len(found_nums) >= max(1, len(crit_numbers) // 2):
             return True, f"Numeric values {found_nums} found in student answer."
 
@@ -463,8 +480,15 @@ class MathematicalEvaluator:
             tolerance=tolerance,
         )
 
-        # --- Attempt 2: Step evidence search ---
-        step_found, step_evidence = _find_step_evidence(student_text, crit_desc, keywords)
+        # --- Attempt 2: Step evidence search (working criteria only) ---
+        # A final-answer criterion must not receive generic partial credit from
+        # expected numbers or keywords appearing in earlier working lines when
+        # the final answer itself did not match.
+        is_final_criterion = _is_final_answer_criterion(crit_desc)
+        if is_final_criterion:
+            step_found, step_evidence = False, ""
+        else:
+            step_found, step_evidence = _find_step_evidence(student_text, crit_desc, keywords)
 
         # --- Scoring decision ---
         awarded = 0.0
@@ -683,8 +707,12 @@ class MathematicalEvaluator:
         allow_ref_answer = crit_has_concrete_ref or not _is_working_step
 
         if reference_answer and allow_ref_answer:
-            for part in re.split(r"[=\n;]", reference_answer):
-                part = part.strip()
+            for line in re.split(r"[\n;]", reference_answer):
+                line = line.strip()
+                if not line:
+                    continue
+                # For equations like "x = 5" or "2*x = 10", only the RHS is the final value
+                part = line.rsplit("=", 1)[1].strip() if "=" in line else line
                 if not part:
                     continue
                 r_expr, err = _parse_expression(part)
@@ -699,76 +727,74 @@ class MathematicalEvaluator:
             return False, "", False, error_msg
 
         # ------------------------------------------------------------------ #
-        # Build the candidate list (Fix B applied here).                      #
+        # Build the candidate list from the last non-empty line only (Fix B). #
         # ------------------------------------------------------------------ #
-        # Priority tier 1: the last non-empty line of the student answer, and
-        # the last token on that line.  This represents the student's stated
-        # final answer most faithfully.
-        # Priority tier 2 (fallback): all split fragments – used only when
-        # tier 1 produces no parseable expression at all, so the evaluator
-        # can still recognise single-line answers like "42" or "x**2 + 1".
+        # Intermediate working lines must never independently satisfy a
+        # final-answer criterion, even if the last line contains text or
+        # trailing punctuation.
         last_line = ""
         for line in reversed(student_text.splitlines()):
             if line.strip():
                 last_line = line.strip()
                 break
 
-        # Gather tier-1 candidates: RHS of the last '=' on the last line,
-        # the whole last line, and the very last whitespace-token.
-        tier1_candidates: List[str] = []
+        candidates: List[str] = []
         if last_line:
-            # Right-hand side after the final '=' on that line
-            if "=" in last_line:
-                rhs = last_line.rsplit("=", 1)[1].strip()
+            cleaned_last = last_line.rstrip(".,;:")
+            # Right-hand side after the final '=' on the last line
+            if "=" in cleaned_last:
+                rhs = cleaned_last.rsplit("=", 1)[1].strip()
                 if rhs:
-                    tier1_candidates.append(rhs)
-            # The full last line itself
-            tier1_candidates.append(last_line)
+                    candidates.append(rhs)
+            # The full last line itself (and unpunctuated form)
+            if cleaned_last:
+                candidates.append(cleaned_last)
+            if last_line not in candidates:
+                candidates.append(last_line)
             # The last whitespace-delimited token (e.g. a bare number "5")
-            last_token = last_line.split()[-1] if last_line.split() else ""
-            if last_token and last_token not in tier1_candidates:
-                tier1_candidates.append(last_token)
-
-        # Check whether tier 1 contains at least one parseable expression.
-        tier1_has_parseable = any(
-            _parse_expression(c.strip())[0] is not None
-            for c in tier1_candidates
-            if c.strip() and len(c.strip()) <= MAX_EXPR_LENGTH
-        )
-
-        # Tier-2 fallback: all fragments from the full text (original logic),
-        # used only when the last line is entirely unparseable.
-        if tier1_has_parseable:
-            candidates = tier1_candidates
-        else:
-            all_fragments = re.split(r"[=\n;]", student_text)
-            last_full_token = student_text.strip().split()[-1] if student_text.strip() else ""
-            if last_full_token:
-                all_fragments.append(last_full_token)
-            candidates = all_fragments
+            last_token = cleaned_last.split()[-1] if cleaned_last.split() else ""
+            if last_token and last_token not in candidates:
+                candidates.append(last_token)
 
         # ------------------------------------------------------------------ #
         # Try each candidate against each reference expression.               #
         # ------------------------------------------------------------------ #
+        _unit_value_re = re.compile(
+            r"^([-+]?\s*\d+(?:[.,]\d+)?(?:\s*/\s*\d+)?)\s+"
+            r"([a-zA-Z°/^²³µ]+(?:\s*/\s*[a-zA-Z²³]+)?)$",
+            re.IGNORECASE,
+        )
+
         for candidate in candidates:
             candidate = candidate.strip()
             if not candidate or len(candidate) > MAX_EXPR_LENGTH:
                 continue
-            s_expr, _ = _parse_expression(candidate)
-            if s_expr is None:
-                continue
-            for ref_expr, ref_text in ref_exprs:
-                if _expressions_equivalent(s_expr, ref_expr, tolerance):
-                    # Check unit
-                    student_unit = _extract_unit(candidate)
-                    unit_ok = True
-                    if expected_unit:
-                        unit_ok = (
-                            student_unit is not None
-                            and student_unit.lower() == expected_unit.lower()
-                        )
-                    evidence = f"Student expression '{candidate}' matches reference '{ref_text}'."
-                    return True, evidence, unit_ok, None
+
+            # Collect parseable variants: the candidate as-is, plus numeric value
+            # if the candidate is "<number> <known_unit>" (e.g. "9.8 m/s", "11 N").
+            variants: List[str] = [candidate]
+            m_unit = _unit_value_re.match(candidate)
+            if m_unit:
+                unit_part = m_unit.group(2).strip().lower()
+                if unit_part in _KNOWN_UNITS or "/" in unit_part:
+                    variants.append(m_unit.group(1).strip())
+
+            for variant in variants:
+                s_expr, _ = _parse_expression(variant)
+                if s_expr is None or _is_bare_symbol(s_expr):
+                    continue
+                for ref_expr, ref_text in ref_exprs:
+                    if _expressions_equivalent(s_expr, ref_expr, tolerance):
+                        # Check unit against the original candidate (preserving unit info)
+                        student_unit = _extract_unit(candidate)
+                        unit_ok = True
+                        if expected_unit:
+                            unit_ok = (
+                                student_unit is not None
+                                and student_unit.lower() == expected_unit.lower()
+                            )
+                        evidence = f"Student expression '{candidate}' matches reference '{ref_text}'."
+                        return True, evidence, unit_ok, None
 
         return False, "", False, None
 

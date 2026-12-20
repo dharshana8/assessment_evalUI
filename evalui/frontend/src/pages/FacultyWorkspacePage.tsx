@@ -16,6 +16,7 @@ import {
   Edit3,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { QuestionType } from '../types/evaluation';
 
 type SectionTab = 'overview' | 'references' | 'create' | 'assessments' | 'history';
 
@@ -60,6 +61,7 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
       reference_answer: string;
       max_marks: number;
       topic: string;
+      question_type: QuestionType;
       rubric_criteria: { description: string; max_marks: number }[];
     }[]
   >([
@@ -68,6 +70,7 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
       reference_answer: '',
       max_marks: 10,
       topic: '',
+      question_type: 'DESCRIPTIVE',
       rubric_criteria: [],
     },
   ]);
@@ -166,13 +169,23 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
         instructions,
         questions: questions.map((q) => ({
           ...q,
+          question_type: q.question_type || 'DESCRIPTIVE',
           rubric_criteria: q.rubric_criteria.length > 0 ? q.rubric_criteria : undefined,
         })),
       });
       setStatusMsg('Draft assessment created. Verify each question with PS2 before approving and publishing.');
       setTitle('');
       setInstructions('');
-      setQuestions([{ question_text: '', reference_answer: '', max_marks: 10, topic: '', rubric_criteria: [] }]);
+      setQuestions([
+        {
+          question_text: '',
+          reference_answer: '',
+          max_marks: 10,
+          topic: '',
+          question_type: 'DESCRIPTIVE',
+          rubric_criteria: [],
+        },
+      ]);
       await loadAll();
       setTab('assessments');
     } catch (err: any) {
@@ -463,7 +476,22 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
               <div key={idx} className="rounded-2xl border border-forest-100 bg-forest-50/30 p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-display font-bold text-forest-800">Question {idx + 1}</span>
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label={`Question ${idx + 1} type`}
+                      value={q.question_type}
+                      onChange={(e) => {
+                        const next = [...questions];
+                        next[idx].question_type = e.target.value as QuestionType;
+                        setQuestions(next);
+                      }}
+                      className="rounded-lg border border-forest-200 bg-white px-2.5 py-1 text-xs font-semibold text-forest-800"
+                    >
+                      <option value="DESCRIPTIVE">Descriptive (Default)</option>
+                      <option value="MATHEMATICAL">Mathematical</option>
+                      <option value="WORKFLOW">Workflow (Manual Review)</option>
+                      <option value="STRUCTURED">Structured (Manual Review)</option>
+                    </select>
                     <input
                       type="text"
                       value={q.topic}
@@ -576,7 +604,17 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
             <button
               type="button"
               onClick={() =>
-                setQuestions([...questions, { question_text: '', reference_answer: '', max_marks: 10, topic: '', rubric_criteria: [] }])
+                setQuestions([
+                  ...questions,
+                  {
+                    question_text: '',
+                    reference_answer: '',
+                    max_marks: 10,
+                    topic: '',
+                    question_type: 'DESCRIPTIVE',
+                    rubric_criteria: [],
+                  },
+                ])
               }
               className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-forest-100 text-forest-800 text-xs font-display font-semibold"
             >
@@ -646,6 +684,9 @@ export const FacultyWorkspacePage: React.FC<{ initialTab?: SectionTab }> = ({ in
                             Q{idx + 1}: {q.question_text} ({q.max_marks} marks)
                           </span>
                           <div className="flex items-center space-x-2 text-[11px] font-semibold">
+                            <span className="px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                              {q.question_type || 'DESCRIPTIVE'}
+                            </span>
                             <span className="px-2.5 py-0.5 rounded-full bg-forest-50 text-forest-700 border border-forest-200">
                               {q.verification_status}
                             </span>
