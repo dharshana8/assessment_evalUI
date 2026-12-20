@@ -9,7 +9,7 @@ from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.errors import DuplicateKeyError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import class_mapper
-from sqlalchemy.sql.elements import BinaryExpression, BooleanClauseList, UnaryExpression
+from sqlalchemy.sql.elements import BinaryExpression, BooleanClauseList, False_, Null, True_, UnaryExpression
 
 from app.core.config import settings
 from app.models.db_models import (
@@ -152,7 +152,13 @@ def _expr_to_filter(expr: Any) -> Dict[str, Any]:
             return {}
         op_name = getattr(expr.operator, "__name__", "")
 
-        if hasattr(right, "value"):
+        if isinstance(right, True_):
+            val = True
+        elif isinstance(right, False_):
+            val = False
+        elif isinstance(right, Null):
+            val = None
+        elif hasattr(right, "value"):
             val = right.value
         elif hasattr(right, "effective_value"):
             val = right.effective_value

@@ -9,6 +9,7 @@ interface StudentSubmissionProps {
   onSelectAssignment: (assignment: Assignment) => void;
   onEvaluationComplete: (result: EvaluationResultData) => void;
   healthStatus?: any;
+  planFeatures?: string[];
 }
 
 export const StudentSubmission: React.FC<StudentSubmissionProps> = ({
@@ -16,7 +17,8 @@ export const StudentSubmission: React.FC<StudentSubmissionProps> = ({
   selectedAssignment,
   onSelectAssignment,
   onEvaluationComplete,
-  healthStatus
+  healthStatus,
+  planFeatures
 }) => {
 
   const currentAssignment = selectedAssignment || (assignments.length > 0 ? assignments[0] : null);
@@ -61,6 +63,7 @@ export const StudentSubmission: React.FC<StudentSubmissionProps> = ({
           assignment={currentAssignment}
           onEvaluationComplete={onEvaluationComplete}
           healthStatus={healthStatus}
+          planFeatures={planFeatures}
         />
       ) : (
 

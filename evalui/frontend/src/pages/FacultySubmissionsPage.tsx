@@ -43,6 +43,8 @@ export const FacultySubmissionsPage: React.FC<FacultySubmissionsPageProps> = ({
   // Currently viewing evaluation detail for selected submission
   const [activeEvaluation, setActiveEvaluation] = useState<EvaluationResultData | null>(null);
   const [isEvaluatingId, setIsEvaluatingId] = useState<string | null>(null);
+  const [heatmapData, setHeatmapData] = useState<any>(null);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
 
   const currentAssignment = selectedAssignment || (assignments.length > 0 ? assignments[0] : null);
 
@@ -50,12 +52,14 @@ export const FacultySubmissionsPage: React.FC<FacultySubmissionsPageProps> = ({
     try {
       setIsLoading(true);
       const asmId = currentAssignment?.id;
-      const [subs, evals] = await Promise.all([
+      const [subs, evals, hm] = await Promise.all([
         api.listSubmissions({ assignment_id: asmId }),
-        api.listEvaluations({ assignment_id: asmId })
+        api.listEvaluations({ assignment_id: asmId }),
+        asmId ? api.getMisconceptionHeatmap(asmId).catch(() => null) : Promise.resolve(null),
       ]);
       setSubmissions(subs || []);
       setEvaluations(evals || []);
+      setHeatmapData(hm);
     } catch (err) {
       console.error('Failed to load faculty submission data:', err);
     } finally {
@@ -242,6 +246,89 @@ export const FacultySubmissionsPage: React.FC<FacultySubmissionsPageProps> = ({
         </div>
 
       </div>
+
+      {/* Cross-Student Concept Heatmap & Misconception Clusters */}
+      {heatmapData && heatmapData.total_students_evaluated > 0 && (
+        <div className="bg-white rounded-3xl p-6 border border-forest-100 shadow-card space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-forest-100 pb-3">
+            <div>
+              <h3 className="text-base font-display font-bold text-forest-900 flex items-center space-x-2">
+                <Sparkles className="w-4 h-4 text-emerald-600" />
+                <span>Cross-Student Concept Heatmap &amp; Misconception Clusters</span>
+              </h3>
+              <p className="text-[11px] text-forest-600 mt-0.5">
+                Aggregated across {heatmapData.total_students_evaluated} evaluated student{heatmapData.total_students_evaluated === 1 ? '' : 's'}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Concept Mastery Heatmap */}
+            <div className="space-y-3">
+              <h4 className="text-xs font-mono uppercase text-forest-500 font-semibold">Rubric Concept Mastery</h4>
+              {(heatmapData.heatmap || []).map((item: any) => (
+                <div key={item.criterion_id} className="p-3 rounded-2xl bg-forest-50/50 border border-forest-100 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-forest-900 truncate pr-2">{item.concept}</span>
+                    <span className="font-mono font-bold text-emerald-700">{item.mastery_percentage}%</span>
+                  </div>
+                  <div className="w-full h-2 bg-forest-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-600 rounded-full"
+                      style={{ width: `${Math.min(100, item.mastery_percentage)}%` }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-[10px] font-mono text-forest-600">
+                    <span className="text-emerald-700">Covered: {item.covered}</span>
+                    <span className="text-amber-700">Partial: {item.partial}</span>
+                    <span className="text-rose-700">Missing: {item.missing}</span>
+                    {item.contradiction > 0 && <span className="text-rose-900 font-bold">Contradictions: {item.contradiction}</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Top 3 Misconception Clusters */}
+            <div className="space-y-3">
+              <h4 className="text-xs font-mono uppercase text-forest-500 font-semibold">Top Misconception Clusters</h4>
+              {(heatmapData.misconception_clusters || []).length === 0 ? (
+                <div className="p-4 rounded-2xl bg-mint-50/50 border border-mint-200 text-xs text-forest-700">
+                  No major misconceptions detected across evaluated students.
+                </div>
+              ) : (
+                (heatmapData.misconception_clusters || []).map((cl: any, idx: number) => (
+                  <div key={idx} className="p-3.5 rounded-2xl bg-rose-50/40 border border-rose-200/80 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-forest-900 truncate">{cl.concept}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-mono font-bold flex-shrink-0">
+                        {cl.affected_percentage}% ({cl.affected_students} student{cl.affected_students === 1 ? '' : 's'})
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-rose-900 font-medium">{cl.issue_type}</p>
+                    <p className="text-[11px] text-forest-700 bg-white/80 rounded-lg p-2 border border-rose-100 italic">
+                      &ldquo;{cl.sample_response}&rdquo;
+                    </p>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-forest-700 truncate">{cl.remedial_feedback}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(cl.remedial_feedback);
+                          setCopiedIdx(idx);
+                          setTimeout(() => setCopiedIdx(null), 2000);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-forest-900 hover:bg-forest-800 text-white text-[10px] font-semibold flex-shrink-0"
+                      >
+                        {copiedIdx === idx ? 'Copied!' : 'Copy Remedial'}
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 3. Student Submission Table & Filters */}
       <div className="bg-white rounded-3xl p-6 border border-forest-100 shadow-card space-y-4">

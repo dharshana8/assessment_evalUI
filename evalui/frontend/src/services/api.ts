@@ -111,6 +111,32 @@ export const api = {
     return res.data;
   },
 
+  getOrgPlans: async () => {
+    const res = await axios.get(`${API_BASE}/auth/org-plans`);
+    return res.data;
+  },
+
+  setOrgPlan: async (orgId: string, planId: string) => {
+    const res = await axios.put(`${API_BASE}/auth/org-plans/${encodeURIComponent(orgId)}`, { plan_id: planId });
+    return res.data;
+  },
+
+  getMyPlan: async () => {
+    const res = await axios.get(`${API_BASE}/auth/my-plan`);
+    return res.data;
+  },
+
+  onboardOrganization: async (payload: {
+    organization_name: string;
+    admin_name: string;
+    admin_email: string;
+    password: string;
+    plan_id: string;
+  }) => {
+    const res = await axios.post(`${API_BASE}/auth/org-onboard`, payload);
+    return res.data;
+  },
+
   getLearningGapAnalytics: async (assignmentId?: string) => {
     const params = assignmentId ? { assignment_id: assignmentId } : {};
     const res = await axios.get(`${API_BASE}/evaluations/learning-gaps`, { params });
@@ -121,6 +147,16 @@ export const api = {
     const params: any = {};
     if (assignmentId) params.assignment_id = assignmentId;
     const res = await axios.get(`${API_BASE}/evaluations/leaderboard`, { params });
+    return res.data;
+  },
+
+  selfCheckSubmission: async (payload: { assignment_id: string; content: string }) => {
+    const res = await axios.post(`${API_BASE}/evaluations/self-check`, payload);
+    return res.data;
+  },
+
+  getMisconceptionHeatmap: async (assignmentId: string) => {
+    const res = await axios.get(`${API_BASE}/evaluations/misconception-heatmap/${assignmentId}`);
     return res.data;
   },
 
@@ -254,9 +290,7 @@ export const api = {
     const formData = new FormData();
     formData.append('subject', subject);
     formData.append('file', file);
-    const res = await axios.post(`${API_BASE}/references/upload`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
+    const res = await axios.post(`${API_BASE}/references/upload`, formData);
     return res.data;
   },
 

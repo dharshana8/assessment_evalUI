@@ -46,13 +46,18 @@ class LearningGapService:
 
     @classmethod
     def compute_learning_gaps(
-        cls, db: Session, assignment_id: Optional[str] = None
+        cls,
+        db: Session,
+        assignment_id: Optional[str] = None,
+        allowed_creator_ids: Optional[set] = None,
     ) -> Dict[str, Any]:
         # 1. Filter published & approved assignments
         asm_query = db.query(Assignment).filter(Assignment.is_published == True)
         if assignment_id:
             asm_query = asm_query.filter(Assignment.id == assignment_id)
         assignments = asm_query.all()
+        if allowed_creator_ids is not None:
+            assignments = [a for a in assignments if a.created_by in allowed_creator_ids]
 
         approved_assignments: Dict[str, Assignment] = {}
         assignment_topics: Dict[str, str] = {}

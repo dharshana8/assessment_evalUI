@@ -21,6 +21,11 @@ router = APIRouter(prefix="/evaluations", tags=["Evaluations"], dependencies=[De
 class EvaluateRequest(BaseModel):
     submission_id: str = Field(..., description="ID of submission to evaluate")
 
+
+class SelfCheckRequest(BaseModel):
+    assignment_id: str
+    content: str = Field(..., min_length=1)
+
 @router.post("", response_model=EvaluationResponse)
 @router.post("/evaluate", response_model=EvaluationResponse)
 def trigger_evaluation(
@@ -72,6 +77,8 @@ def trigger_evaluation(
     for c in sorted(assignment.rubric_criteria, key=lambda x: x.order):
         try:
             kws = json.loads(c.keywords) if c.keywords else []
+            if not isinstance(kws, list):
+                kws = [str(kws)] if kws is not None else []
         except Exception:
             kws = [k.strip() for k in str(c.keywords).split(",") if k.strip()]
 
@@ -233,7 +240,250 @@ def get_learning_gaps(
 ):
     """Faculty-only aggregated learning gap analytics and misconception groups."""
     from app.services.learning_gap_service import LearningGapService
-    return LearningGapService.compute_learning_gaps(db=db, assignment_id=assignment_id)
+    allowed_creators = None
+    if current_user.role != "PLATFORM_ADMIN":
+        from app.api.auth_routes import get_org_user_ids
+        allowed_creators = get_org_user_ids(db, current_user)
+    return LearningGapService.compute_learning_gaps(
+        db=db,
+        assignment_id=assignment_id,
+        allowed_creator_ids=allowed_creators,
+    )
+
+
+@router.post("/self-check")
+def self_check_submission(
+    payload: SelfCheckRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Formative 'Self-Check Before Submit' for students: checks which rubric concepts
+    are covered, partial, missing, or contradicting without saving or leaking the answer key."""
+    assignment = db.query(Assignment).filter(Assignment.id == payload.assignment_id).first()
+    if not assignment:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    if current_user.role == "STUDENT" and not assignment.is_published:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+
+    if not model_manager.is_ready():
+        model_manager.initialize_models()
+
+    rubric_criteria = []
+    for c in assignment.rubric_criteria:
+        kw_list = []
+        if c.keywords:
+            try:
+                kw_list = json.loads(c.keywords)
+            except Exception:
+                kw_list = [k.strip() for k in c.keywords.split(",") if k.strip()]
+        rubric_criteria.append({
+            "id": c.id,
+            "description": c.description,
+            "max_marks": c.max_marks,
+            "keywords": kw_list,
+            "question_id": getattr(c, "question_id", None),
+        })
+
+    if not rubric_criteria:
+        return {"readiness_percentage": 100.0, "concepts": [], "summary": "No rubric criteria configured."}
+
+    questions = (
+        db.query(AssessmentQuestion)
+        .filter(AssessmentQuestion.assignment_id == assignment.id)
+        .all()
+    )
+    q_types = {q.id: getattr(q, "question_type", "DESCRIPTIVE") for q in questions}
+    is_math = any(qt == "MATHEMATICAL" for qt in q_types.values())
+
+    if is_math:
+        from app.services.mathematical_evaluator import MathematicalEvaluator
+        ev = MathematicalEvaluator()
+        res = ev.evaluate(
+            student_text=payload.content,
+            rubric_criteria=rubric_criteria,
+            reference_answer=assignment.reference_answer or "",
+            question_text=assignment.question,
+            reference_approved=True,
+            ocr_confidence=None,
+        )
+    else:
+        from app.services.evaluation_engine import EvaluationEngine
+        engine = EvaluationEngine()
+        res = engine.evaluate_submission(
+            student_text=payload.content,
+            rubric_criteria=rubric_criteria,
+        )
+
+    concepts = []
+    covered_count = 0
+    for idx, crit_res in enumerate(res.get("criteria", []), start=1):
+        max_m = float(crit_res.get("max_marks") or 1.0)
+        awarded = float(crit_res.get("awarded_marks") or 0.0)
+        ratio = awarded / max_m if max_m > 0 else 0.0
+        contra = float(crit_res.get("contradiction_probability") or 0.0)
+
+        if contra >= 0.6:
+            readiness = "CONTRADICTION_RISK"
+            hint = "Your statement appears to contradict a core concept. Double-check your reasoning."
+        elif ratio >= 0.75:
+            readiness = "COVERED"
+            covered_count += 1
+            hint = "Concept well addressed."
+        elif ratio >= 0.35:
+            readiness = "PARTIAL"
+            hint = "Partially covered—consider adding clearer explanation or supporting details."
+        else:
+            readiness = "MISSING"
+            hint = "This rubric concept is not clearly addressed yet."
+
+        concepts.append({
+            "criterion_id": crit_res.get("criterion_id"),
+            "concept": f"Key Concept #{idx}",
+            "readiness": readiness,
+            "confidence": round(ratio * 100, 1),
+            "hint": hint,
+        })
+
+    readiness_pct = round((covered_count / len(concepts)) * 100, 1) if concepts else 0.0
+    return {
+        "assignment_id": assignment.id,
+        "readiness_percentage": readiness_pct,
+        "covered_count": covered_count,
+        "total_concepts": len(concepts),
+        "concepts": concepts,
+        "summary": f"{covered_count} of {len(concepts)} rubric concepts clearly covered before submission.",
+    }
+
+
+@router.get("/misconception-heatmap/{assignment_id}")
+def get_misconception_heatmap(
+    assignment_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("STAFF", "INSTRUCTOR", "ORG_ADMIN", "PLATFORM_ADMIN")),
+):
+    """Cross-student concept mastery heatmap & top 3 misconception clusters for an assignment."""
+    assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
+    if not assignment:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+
+    submissions = db.query(Submission).filter(Submission.assignment_id == assignment_id).all()
+    if not submissions:
+        return {"assignment_id": assignment_id, "total_students_evaluated": 0, "heatmap": [], "misconception_clusters": []}
+
+    sub_map = {s.id: s for s in submissions}
+    evals = (
+        db.query(Evaluation)
+        .filter(Evaluation.submission_id.in_(list(sub_map.keys())))
+        .order_by(Evaluation.created_at.desc())
+        .all()
+    )
+
+    latest_eval_by_student: Dict[str, Evaluation] = {}
+    for ev in evals:
+        sub = sub_map.get(ev.submission_id)
+        if not sub:
+            continue
+        sid = sub.student_id or sub.id
+        if sid not in latest_eval_by_student:
+            latest_eval_by_student[sid] = ev
+
+    latest_evals = list(latest_eval_by_student.values())
+    if not latest_evals:
+        return {"assignment_id": assignment_id, "total_students_evaluated": 0, "heatmap": [], "misconception_clusters": []}
+
+    crit_stats: Dict[str, Dict[str, Any]] = {}
+    for c in assignment.rubric_criteria:
+        crit_stats[c.id] = {
+            "criterion_id": c.id,
+            "concept": c.description,
+            "max_marks": c.max_marks,
+            "evaluated_count": 0,
+            "covered": 0,
+            "partial": 0,
+            "missing": 0,
+            "contradiction": 0,
+            "total_awarded": 0.0,
+        }
+
+    wrong_samples: List[Dict[str, Any]] = []
+    for ev in latest_evals:
+        sub = sub_map.get(ev.submission_id)
+        for ce in ev.criterion_evaluations:
+            st = crit_stats.get(ce.criterion_id)
+            if not st:
+                continue
+            st["evaluated_count"] += 1
+            st["total_awarded"] += float(ce.awarded_marks or 0.0)
+            ratio = (ce.awarded_marks / st["max_marks"]) if st["max_marks"] > 0 else 0.0
+            if (ce.contradiction_probability or 0.0) >= 0.6 or "CONTRADICT" in (ce.status or ""):
+                st["contradiction"] += 1
+                is_weak = True
+            elif ratio >= 0.75:
+                st["covered"] += 1
+                is_weak = False
+            elif ratio >= 0.35:
+                st["partial"] += 1
+                is_weak = True
+            else:
+                st["missing"] += 1
+                is_weak = True
+
+            if is_weak and sub and sub.content:
+                snippet = (ce.evidence_text or sub.content).strip()[:220]
+                wrong_samples.append({
+                    "criterion_id": ce.criterion_id,
+                    "concept": st["concept"],
+                    "snippet": snippet,
+                    "is_contradiction": (ce.contradiction_probability or 0.0) >= 0.6,
+                })
+
+    heatmap = []
+    for st in crit_stats.values():
+        n = st["evaluated_count"]
+        avg_pct = round((st["total_awarded"] / (n * st["max_marks"])) * 100, 1) if n > 0 and st["max_marks"] > 0 else 0.0
+        heatmap.append({
+            "criterion_id": st["criterion_id"],
+            "concept": st["concept"],
+            "evaluated_count": n,
+            "covered": st["covered"],
+            "partial": st["partial"],
+            "missing": st["missing"],
+            "contradiction": st["contradiction"],
+            "mastery_percentage": avg_pct,
+        })
+
+    # Cluster weak/wrong answers by criterion + semantic/token grouping (Top 3)
+    grouped: Dict[str, List[Dict[str, Any]]] = {}
+    for ws in wrong_samples:
+        key = f"{ws['criterion_id']}::{'contradiction' if ws['is_contradiction'] else 'gap'}"
+        grouped.setdefault(key, []).append(ws)
+
+    total_students = len(latest_evals)
+    clusters = []
+    for key, items in sorted(grouped.items(), key=lambda kv: len(kv[1]), reverse=True)[:3]:
+        sample = items[0]
+        count = len(items)
+        pct = round((count / total_students) * 100, 1) if total_students > 0 else 0.0
+        issue_type = "Contradiction / Misconception" if sample["is_contradiction"] else "Missing or Incomplete Concept"
+        remedial = (
+            f"Review '{sample['concept']}': {pct}% of students showed a {issue_type.lower()}. "
+            f"Clarify the core definition and provide a counter-example in class."
+        )
+        clusters.append({
+            "concept": sample["concept"],
+            "issue_type": issue_type,
+            "affected_students": count,
+            "affected_percentage": pct,
+            "sample_response": sample["snippet"],
+            "remedial_feedback": remedial,
+        })
+
+    return {
+        "assignment_id": assignment_id,
+        "total_students_evaluated": total_students,
+        "heatmap": heatmap,
+        "misconception_clusters": clusters,
+    }
 
 
 @router.get("/leaderboard")
@@ -247,6 +497,10 @@ def get_leaderboard(
     if assignment_id:
         sub_query = sub_query.filter(Submission.assignment_id == assignment_id)
     submissions = sub_query.all()
+    if current_user.role != "PLATFORM_ADMIN":
+        from app.api.auth_routes import get_org_user_ids
+        org_uids = get_org_user_ids(db, current_user)
+        submissions = [s for s in submissions if s.student_id in org_uids]
     if not submissions:
         return []
 
@@ -345,6 +599,8 @@ def get_evaluation(
         rubric_crit = c_eval.rubric_criterion
         try:
             all_kws = json.loads(rubric_crit.keywords) if rubric_crit.keywords else []
+            if not isinstance(all_kws, list):
+                all_kws = [str(all_kws)] if all_kws is not None else []
         except Exception:
             all_kws = [k.strip() for k in str(rubric_crit.keywords).split(",") if k.strip()]
 
@@ -585,6 +841,15 @@ def list_evaluations(
         if not owned_asm_ids:
             return []
         sub_query = sub_query.filter(Submission.assignment_id.in_(owned_asm_ids))
+    elif current_user.role == "ORG_ADMIN":
+        from app.api.auth_routes import get_org_user_ids
+        org_uids = get_org_user_ids(db, current_user)
+        org_asm_ids = [
+            a.id for a in db.query(Assignment).all() if a.created_by in org_uids
+        ]
+        if not org_asm_ids:
+            return []
+        sub_query = sub_query.filter(Submission.assignment_id.in_(org_asm_ids))
 
     if student_id and current_user.role != "STUDENT":
         sub_query = sub_query.filter(Submission.student_id == student_id)

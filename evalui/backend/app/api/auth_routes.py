@@ -249,6 +249,8 @@ def register(payload: RegisterRequest, response: Response, db: Session = Depends
     if existing:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
 
+    enforce_student_capacity(db, clean_email)
+
     # Public registration only creates STUDENT accounts
     user = User(
         name=payload.name.strip(),
@@ -269,15 +271,26 @@ def register(payload: RegisterRequest, response: Response, db: Session = Depends
 def admin_create_user(
     payload: AdminCreateUserRequest,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("PLATFORM_ADMIN", "ORG_ADMIN")),
+    current_user: User = Depends(require_roles("PLATFORM_ADMIN", "ORG_ADMIN")),
 ):
-    allowed_roles = {"STAFF", "INSTRUCTOR", "STUDENT", "ORG_ADMIN"}
+    allowed_roles = {"STAFF", "INSTRUCTOR", "STUDENT", "ORG_ADMIN"} if current_user.role == "PLATFORM_ADMIN" else {"STAFF", "INSTRUCTOR", "STUDENT"}
     if payload.role not in allowed_roles:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid role specified.")
 
     clean_email = payload.email.strip().lower()
+    if current_user.role == "ORG_ADMIN":
+        my_org = _build_org_metadata(current_user.email, current_user.role)["organization_id"]
+        target_org = _build_org_metadata(clean_email, payload.role)["organization_id"]
+        if target_org != my_org:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Organization Admins can only create users within their own institution domain.",
+            )
     if db.query(User).filter(User.email == clean_email).first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
+
+    if payload.role == "STUDENT":
+        enforce_student_capacity(db, clean_email)
 
     user = User(
         name=payload.name.strip(),
@@ -306,9 +319,15 @@ def get_me(current_user: User = Depends(get_current_user)):
 @router.get("/users")
 def list_users(
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("PLATFORM_ADMIN", "ORG_ADMIN")),
+    current_user: User = Depends(require_roles("PLATFORM_ADMIN", "ORG_ADMIN")),
 ):
     users = db.query(User).all()
+    if current_user.role == "ORG_ADMIN":
+        my_org = _build_org_metadata(current_user.email, current_user.role)["organization_id"]
+        users = [
+            u for u in users
+            if _build_org_metadata(u.email, u.role)["organization_id"] == my_org
+        ]
     return [
         {
             "id": u.id,
@@ -323,13 +342,15 @@ def list_users(
 
 @router.get("/org-settings")
 def get_org_settings(
-    _: User = Depends(require_roles("PLATFORM_ADMIN", "ORG_ADMIN", "STAFF", "INSTRUCTOR")),
+    current_user: User = Depends(require_roles("PLATFORM_ADMIN", "ORG_ADMIN", "STAFF", "INSTRUCTOR")),
 ):
     from app.core.config import settings as cfg
+    org_id = _build_org_metadata(current_user.email, current_user.role)["organization_id"]
+    domain = current_user.email.split("@")[1] if "@" in current_user.email else "sece.ac.in"
     defaults = {
-        "org_domain": "sece.ac.in",
-        "student_pattern": r"^[a-z]+(\.s\d{4})?([a-z]+)@sece\.ac\.in$",
-        "faculty_pattern": r"^[a-z]+(\.[a-z]+)?@sece\.ac\.in$",
+        "org_domain": domain,
+        "student_pattern": rf"^[a-z]+(\.s\d{{4}})?([a-z]+)@{domain.replace('.', r'\.')}$",
+        "faculty_pattern": rf"^[a-z]+(\.[a-z]+)?@{domain.replace('.', r'\.')}$",
         "departments": [
             "Computer Science & Business Systems (CSBS)",
             "Artificial Intelligence & Data Science (AIDS)",
@@ -343,7 +364,7 @@ def get_org_settings(
     }
     if cfg.DB_TYPE.lower() == "mongodb":
         from app.database.mongo_db import get_mongo_db
-        doc = get_mongo_db()["org_settings"].find_one({"_id": "default"})
+        doc = get_mongo_db()["org_settings"].find_one({"_id": org_id}) or get_mongo_db()["org_settings"].find_one({"_id": "default"})
         if doc:
             doc.pop("_id", None)
             defaults.update(doc)
@@ -353,9 +374,10 @@ def get_org_settings(
 @router.put("/org-settings")
 def save_org_settings(
     payload: dict,
-    _: User = Depends(require_roles("PLATFORM_ADMIN", "ORG_ADMIN")),
+    current_user: User = Depends(require_roles("PLATFORM_ADMIN", "ORG_ADMIN")),
 ):
     from app.core.config import settings as cfg
+    org_id = _build_org_metadata(current_user.email, current_user.role)["organization_id"]
     allowed_keys = {
         "org_domain",
         "student_pattern",
@@ -370,8 +392,204 @@ def save_org_settings(
     if cfg.DB_TYPE.lower() == "mongodb":
         from app.database.mongo_db import get_mongo_db
         get_mongo_db()["org_settings"].update_one(
-            {"_id": "default"},
+            {"_id": org_id},
             {"$set": clean_data},
             upsert=True,
         )
     return {"status": "saved", "settings": clean_data}
+
+
+EDUCATIONAL_PLANS = [
+    {
+        "id": "starter",
+        "name": "Starter Plan",
+        "max_students": 100,
+        "badge": "Up to 100 Students",
+        "features": ["descriptive_eval", "leaderboard", "basic_reports"],
+        "feature_labels": ["Descriptive Evaluation", "Student Leaderboard", "Basic Reports"],
+    },
+    {
+        "id": "growth",
+        "name": "Growth Plan",
+        "max_students": 500,
+        "badge": "Up to 500 Students",
+        "features": ["descriptive_eval", "leaderboard", "basic_reports", "math_eval", "ocr_pdf"],
+        "feature_labels": ["Descriptive + Math Evaluator", "OCR & PDF Ingestion", "Leaderboard & Reports"],
+    },
+    {
+        "id": "pro",
+        "name": "Institution Pro",
+        "max_students": 2000,
+        "badge": "Up to 2,000 Students",
+        "features": [
+            "descriptive_eval", "leaderboard", "basic_reports",
+            "math_eval", "ocr_pdf", "rag_ps2", "learning_gaps", "multimodal_av",
+        ],
+        "feature_labels": ["RAG Reference & PS2 Verification", "Learning Gap Analytics", "Audio & Video Grading"],
+    },
+    {
+        "id": "enterprise",
+        "name": "Enterprise",
+        "max_students": None,
+        "badge": "Unlimited Students",
+        "features": [
+            "descriptive_eval", "leaderboard", "basic_reports",
+            "math_eval", "ocr_pdf", "rag_ps2", "learning_gaps", "multimodal_av",
+            "custom_guardrails", "multi_college",
+        ],
+        "feature_labels": ["All AI & Multi-Modal Features", "Custom AI Guardrails", "Unlimited Students"],
+    },
+]
+_IN_MEMORY_ORG_PLANS: dict[str, str] = {}
+
+
+def _get_org_plan_map() -> dict[str, str]:
+    from app.core.config import settings as cfg
+    if cfg.DB_TYPE.lower() == "mongodb":
+        from app.database.mongo_db import get_mongo_db
+        docs = get_mongo_db()["org_plans"].find({})
+        return {d["_id"]: d.get("plan_id", "starter") for d in docs}
+    return dict(_IN_MEMORY_ORG_PLANS)
+
+
+@router.get("/org-plans")
+def get_org_plans(
+    _: User = Depends(require_roles("PLATFORM_ADMIN")),
+):
+    return {
+        "plans": EDUCATIONAL_PLANS,
+        "assignments": _get_org_plan_map(),
+    }
+
+
+@router.put("/org-plans/{org_id}")
+def set_org_plan(
+    org_id: str,
+    payload: dict,
+    _: User = Depends(require_roles("PLATFORM_ADMIN")),
+):
+    plan_id = str(payload.get("plan_id", "")).strip().lower()
+    valid_ids = {p["id"] for p in EDUCATIONAL_PLANS}
+    if plan_id not in valid_ids:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid plan_id.")
+
+    from app.core.config import settings as cfg
+    if cfg.DB_TYPE.lower() == "mongodb":
+        from app.database.mongo_db import get_mongo_db
+        get_mongo_db()["org_plans"].update_one(
+            {"_id": org_id},
+            {"$set": {"plan_id": plan_id}},
+            upsert=True,
+        )
+    else:
+        _IN_MEMORY_ORG_PLANS[org_id] = plan_id
+
+    return {"org_id": org_id, "plan_id": plan_id}
+
+
+@router.get("/my-plan")
+def get_my_plan(current_user: User = Depends(get_current_user)):
+    meta = _build_org_metadata(current_user.email, current_user.role)
+    org_id = meta["organization_id"]
+    plan_id = _get_org_plan_map().get(org_id, "pro")
+    plan = next((p for p in EDUCATIONAL_PLANS if p["id"] == plan_id), EDUCATIONAL_PLANS[2])
+    return {"organization_id": org_id, "plan": plan}
+
+
+def get_org_user_ids(db: Session, user: User) -> set[str]:
+    my_org = _build_org_metadata(user.email, user.role)["organization_id"]
+    return {
+        u.id for u in db.query(User).all()
+        if _build_org_metadata(u.email, u.role)["organization_id"] == my_org
+    }
+
+
+def get_plan_for_user(user: User) -> dict:
+    meta = _build_org_metadata(user.email, user.role)
+    org_id = meta["organization_id"]
+    plan_id = _get_org_plan_map().get(org_id, "pro")
+    return next((p for p in EDUCATIONAL_PLANS if p["id"] == plan_id), EDUCATIONAL_PLANS[2])
+
+
+def require_plan_feature(user: User, feature_key: str) -> None:
+    if user.role == "PLATFORM_ADMIN":
+        return
+    plan = get_plan_for_user(user)
+    if feature_key not in plan.get("features", []):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"This feature is not included in your organization's {plan['name']}. Please upgrade your Educational Plan.",
+        )
+
+
+def enforce_student_capacity(db: Session, email: str) -> None:
+    meta = _build_org_metadata(email, "STUDENT")
+    org_id = meta["organization_id"]
+    plan_id = _get_org_plan_map().get(org_id, "pro")
+    plan = next((p for p in EDUCATIONAL_PLANS if p["id"] == plan_id), EDUCATIONAL_PLANS[2])
+    limit = plan.get("max_students")
+    if limit is None:
+        return
+    students = db.query(User).filter(User.role == "STUDENT").all()
+    org_student_count = sum(
+        1 for s in students if _build_org_metadata(s.email, "STUDENT")["organization_id"] == org_id
+    )
+    if org_student_count >= limit:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Student capacity limit ({limit}) reached for {plan['name']}. Please upgrade the organization plan.",
+        )
+
+
+@router.post("/org-onboard", status_code=status.HTTP_201_CREATED)
+def onboard_organization(
+    payload: dict,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("PLATFORM_ADMIN")),
+):
+    """Onboard a new college/organization with an Educational Plan and initial College Admin."""
+    org_name = str(payload.get("organization_name", "")).strip()
+    admin_name = str(payload.get("admin_name", "")).strip() or f"{org_name} Admin"
+    admin_email = str(payload.get("admin_email", "")).strip().lower()
+    password = str(payload.get("password", ""))
+    plan_id = str(payload.get("plan_id", "starter")).strip().lower()
+
+    if not admin_email or "@" not in admin_email:
+        raise HTTPException(status_code=400, detail="Valid college admin email is required.")
+    if len(password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+    if plan_id not in {p["id"] for p in EDUCATIONAL_PLANS}:
+        raise HTTPException(status_code=400, detail="Invalid plan_id.")
+    if db.query(User).filter(User.email == admin_email).first():
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    meta = _build_org_metadata(admin_email, "ORG_ADMIN")
+    org_id = meta["organization_id"]
+
+    from app.core.config import settings as cfg
+    if cfg.DB_TYPE.lower() == "mongodb":
+        from app.database.mongo_db import get_mongo_db
+        get_mongo_db()["org_plans"].update_one(
+            {"_id": org_id},
+            {"$set": {"plan_id": plan_id, "organization_name": org_name or meta["organization_name"]}},
+            upsert=True,
+        )
+    else:
+        _IN_MEMORY_ORG_PLANS[org_id] = plan_id
+
+    admin_user = User(
+        name=admin_name,
+        email=admin_email,
+        role="ORG_ADMIN",
+        hashed_password=hash_password(password),
+    )
+    db.add(admin_user)
+    db.commit()
+    db.refresh(admin_user)
+
+    return {
+        "organization_id": org_id,
+        "organization_name": org_name or meta["organization_name"],
+        "plan_id": plan_id,
+        "admin": _to_auth_response(admin_user),
+    }

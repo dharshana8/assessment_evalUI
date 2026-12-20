@@ -25,6 +25,8 @@ async def upload_reference_pdf(
 ):
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
+    from app.api.auth_routes import require_plan_feature
+    require_plan_feature(current_user, "rag_ps2")
 
     pdf_bytes = await read_upload(file)
     if not pdf_bytes:

@@ -57,6 +57,7 @@ export const App: React.FC = () => {
   const [evaluationResult, setEvaluationResult] = useState<EvaluationResultData | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [healthStatus, setHealthStatus] = useState<any>(null);
+  const [activePlan, setActivePlan] = useState<any>(null);
 
   const normalizedRole = getNormalizedRole(currentUser);
 
@@ -197,7 +198,10 @@ export const App: React.FC = () => {
     const init = async () => {
       setIsLoading(false);
       await checkHealth();
-      if (currentUser) await fetchAssignments();
+      if (currentUser) {
+        await fetchAssignments();
+        api.getMyPlan().then((res) => setActivePlan(res?.plan || null)).catch(() => {});
+      }
     };
     init();
 
@@ -320,6 +324,7 @@ export const App: React.FC = () => {
         activeTab={activeTab}
         setActiveTab={handleNavigate}
         onLogout={handleLogout}
+        planFeatures={activePlan?.features}
       />
 
       {/* Main App Content Area */}
@@ -401,6 +406,7 @@ export const App: React.FC = () => {
                   onSelectAssignment={setSelectedAssignment}
                   onEvaluationComplete={handleEvaluationComplete}
                   healthStatus={healthStatus}
+                  planFeatures={activePlan?.features}
                 />
               )}
 

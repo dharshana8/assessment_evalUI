@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, Building2, ArrowRight, CheckCircle2, Sparkles, UserPlus, LogIn, AlertCircle, GraduationCap, Briefcase, ShieldAlert } from 'lucide-react';
+import { ShieldCheck, Building2, ArrowRight, CheckCircle2, Sparkles, UserPlus, LogIn, AlertCircle, GraduationCap, Briefcase, ShieldAlert, Eye, EyeOff } from 'lucide-react';
 import { parseInstitutionalEmail } from '../services/identityParser';
 import { User, UserRole } from '../types/auth';
 import { api } from '../services/api';
@@ -17,6 +17,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [activationToken, setActivationToken] = useState('');
   
   const [isLoading, setIsLoading] = useState(false);
@@ -296,14 +297,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               <label className="block text-xs font-semibold text-forest-900 font-sans mb-1.5">
                 Password
               </label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full bg-mint-50/40 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-forest-950 focus:outline-none focus:border-mint-500 focus:ring-2 focus:ring-mint-100 transition-all font-mono"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full bg-mint-50/40 border border-slate-200 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-forest-950 focus:outline-none focus:border-mint-500 focus:ring-2 focus:ring-mint-100 transition-all font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-forest-700"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             <button
@@ -332,7 +343,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             </p>
             <div className="grid grid-cols-3 gap-2">
               {[
-                { label: 'Admin', email: 'admin@sece.ac.in', pw: 'Admin@123', cls: 'bg-slate-100 hover:bg-slate-200 text-forest-900' },
+                { label: 'SuperAdmin', email: 'admin@evalui.in', pw: 'Admin@123', cls: 'bg-slate-100 hover:bg-slate-200 text-forest-900' },
                 { label: 'Faculty', email: 'faculty@sece.ac.in', pw: 'Faculty@123', cls: 'bg-forest-900 hover:bg-forest-800 text-white' },
                 { label: 'Student', email: 'student@sece.ac.in', pw: 'Student@123', cls: 'bg-mint-500 hover:bg-mint-400 text-forest-950' },
               ].map((btn) => (

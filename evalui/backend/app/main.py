@@ -20,7 +20,7 @@ setup_logging()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Initializing EvalUI Database (SQLite/SQLAlchemy)...")
+    logger.info("Initializing EvalUI Database (MongoDB)...")
     init_db()
 
     logger.info("Launching background daemon thread for non-blocking AI model initialization...")

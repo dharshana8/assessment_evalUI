@@ -61,7 +61,12 @@ export const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) =
     try {
       const uList = await api.listUsers();
       if (Array.isArray(uList)) {
-        setUsers(uList.map((u: any) => ({
+        const isOrgAdmin = currentUser?.role === 'ORG_ADMIN';
+        const myDomain = currentUser?.email?.split('@')[1]?.toLowerCase();
+        const scoped = isOrgAdmin && myDomain
+          ? uList.filter((u: any) => (u.email || '').toLowerCase().endsWith(`@${myDomain}`))
+          : uList;
+        setUsers(scoped.map((u: any) => ({
           id: u.id,
           name: u.name,
           email: u.email,
@@ -147,7 +152,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) =
         </div>
       </div>
 
-      {/* Live Domain Identity Parser Playground */}
+      {/* Live Domain Identity Parser Playground (SuperAdmin Only) */}
+      {currentUser?.role === 'PLATFORM_ADMIN' && (
       <div className="bg-gradient-to-r from-forest-900 via-forest-850 to-forest-950 p-6 rounded-2xl text-white border border-forest-700/80 shadow-xl space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-3">
@@ -205,6 +211,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) =
           </div>
         </div>
       </div>
+      )}
 
       {/* Filter & Search Toolbar */}
       <div className="bg-white p-4 rounded-2xl border border-forest-100 shadow-card flex flex-col md:flex-row items-center justify-between gap-4">
@@ -401,7 +408,9 @@ export const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) =
                   <option value="STAFF">Faculty / Staff (STAFF)</option>
                   <option value="INSTRUCTOR">Instructor (INSTRUCTOR)</option>
                   <option value="STUDENT">Student (STUDENT)</option>
-                  <option value="ORG_ADMIN">College Admin (ORG_ADMIN)</option>
+                  {currentUser?.role === 'PLATFORM_ADMIN' && (
+                    <option value="ORG_ADMIN">College Admin (ORG_ADMIN)</option>
+                  )}
                 </select>
               </div>
 

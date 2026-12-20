@@ -61,6 +61,10 @@ def list_assignments(
     elif current_user.role == "STUDENT":
         query = query.filter(Assignment.is_published == True)
     assignments = query.all()
+    if current_user.role in ("ORG_ADMIN", "STUDENT"):
+        from app.api.auth_routes import get_org_user_ids
+        org_uids = get_org_user_ids(db, current_user)
+        assignments = [a for a in assignments if a.created_by in org_uids]
     for a in assignments:
         for c in a.rubric_criteria:
             try:

@@ -53,6 +53,8 @@ async def submit_pdf(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    from app.api.auth_routes import require_plan_feature
+    require_plan_feature(current_user, "ocr_pdf")
     assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
     if current_user.role == "STUDENT" and assignment and not assignment.is_published:
         raise HTTPException(404, "Assignment not found")
@@ -113,6 +115,8 @@ async def submit_image(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    from app.api.auth_routes import require_plan_feature
+    require_plan_feature(current_user, "ocr_pdf")
     assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
     if current_user.role == "STUDENT" and assignment and not assignment.is_published:
         raise HTTPException(404, "Assignment not found")
@@ -180,6 +184,8 @@ async def submit_audio(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    from app.api.auth_routes import require_plan_feature
+    require_plan_feature(current_user, "multimodal_av")
     assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
     if current_user.role == "STUDENT" and assignment and not assignment.is_published:
         raise HTTPException(404, "Assignment not found")
@@ -244,6 +250,8 @@ async def submit_video(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    from app.api.auth_routes import require_plan_feature
+    require_plan_feature(current_user, "multimodal_av")
     assignment = db.query(Assignment).filter(Assignment.id == assignment_id).first()
     if current_user.role == "STUDENT" and assignment and not assignment.is_published:
         raise HTTPException(404, "Assignment not found")
@@ -347,14 +355,20 @@ def list_submissions(
     if current_user.role == "STUDENT":
         query = query.filter(Submission.student_id == current_user.id)
     elif current_user.role in ("STAFF", "INSTRUCTOR"):
-        from sqlalchemy import or_
-        query = query.join(Assignment).filter(
-            or_(
-                Assignment.created_by == current_user.id,
-                Assignment.created_by == current_user.email,
-                Assignment.created_by.is_(None),
-            )
-        )
+        owned_asm_ids = [
+            a.id for a in db.query(Assignment).all()
+            if a.created_by in (current_user.id, current_user.email, None)
+        ]
+        if not owned_asm_ids:
+            return []
+        query = query.filter(Submission.assignment_id.in_(owned_asm_ids))
+    elif current_user.role == "ORG_ADMIN":
+        from app.api.auth_routes import get_org_user_ids
+        org_uids = get_org_user_ids(db, current_user)
+        org_asm_ids = [a.id for a in db.query(Assignment).all() if a.created_by in org_uids]
+        if not org_asm_ids:
+            return []
+        query = query.filter(Submission.assignment_id.in_(org_asm_ids))
 
     if assignment_id:
         query = query.filter(Submission.assignment_id == assignment_id)

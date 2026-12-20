@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Upload, FileText, Send, AlertTriangle, Clock, Image as ImageIcon, CheckCircle2, Loader2, Mic, Video } from 'lucide-react';
+import { Upload, FileText, Send, AlertTriangle, Clock, Image as ImageIcon, CheckCircle2, Loader2, Mic, Video, Sparkles } from 'lucide-react';
 import { Assignment, EvaluationResultData } from '../types/evaluation';
 import { api } from '../services/api';
 import { LoadingSkeleton } from './LoadingSkeleton';
@@ -8,6 +8,7 @@ interface SubmissionPortalProps {
   assignment: Assignment;
   onEvaluationComplete: (result: EvaluationResultData) => void;
   healthStatus?: any;
+  planFeatures?: string[];
 }
 
 const SUPPORTED_IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.tif', '.webp'];
@@ -17,8 +18,11 @@ const SUPPORTED_VIDEO_EXTS = ['.mp4', '.mov', '.avi', '.mkv', '.webm'];
 export const SubmissionPortal: React.FC<SubmissionPortalProps> = ({
   assignment,
   onEvaluationComplete,
-  healthStatus
+  healthStatus,
+  planFeatures
 }) => {
+  const hasOcrPdf = !planFeatures || planFeatures.includes('ocr_pdf');
+  const hasMultimodalAv = !planFeatures || planFeatures.includes('multimodal_av');
   const [activeTab, setActiveTab] = useState<'text' | 'pdf' | 'image' | 'audio' | 'video'>('text');
 
   const [studentText, setStudentText] = useState('');
@@ -38,8 +42,31 @@ export const SubmissionPortal: React.FC<SubmissionPortalProps> = ({
 
   const [studentId, setStudentId] = useState('');
   const [isEvaluating, setIsEvaluating] = useState(false);
+  const [isSelfChecking, setIsSelfChecking] = useState(false);
+  const [selfCheckResult, setSelfCheckResult] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [warmingNotice, setWarmingNotice] = useState<string | null>(null);
+
+  const handleSelfCheck = async () => {
+    const contentToCheck = (activeTab === 'text' ? studentText : extractedText || '').trim();
+    if (!contentToCheck) {
+      setErrorMsg('Please write or extract your answer first before running Self-Check.');
+      return;
+    }
+    setErrorMsg(null);
+    setIsSelfChecking(true);
+    try {
+      const res = await api.selfCheckSubmission({
+        assignment_id: assignment.id,
+        content: contentToCheck,
+      });
+      setSelfCheckResult(res);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.detail || 'Self-Check failed.');
+    } finally {
+      setIsSelfChecking(false);
+    }
+  };
 
   const isModelReady = healthStatus?.models_loaded || healthStatus?.ai_engine === 'ready';
 
@@ -234,57 +261,65 @@ export const SubmissionPortal: React.FC<SubmissionPortalProps> = ({
           <span>Text Answer Input</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => { setActiveTab('pdf'); setExtractedText(null); setOcrStatus(null); setErrorMsg(null); }}
-          className={`pb-3 text-xs font-display font-bold flex items-center space-x-2 transition-colors border-b-2 ${
-            activeTab === 'pdf'
-              ? 'border-mint-500 text-forest-900 font-bold'
-              : 'border-transparent text-forest-500 hover:text-forest-900'
-          }`}
-        >
-          <Upload className="w-4 h-4" />
-          <span>Upload PDF Document</span>
-        </button>
+        {hasOcrPdf && (
+          <button
+            type="button"
+            onClick={() => { setActiveTab('pdf'); setExtractedText(null); setOcrStatus(null); setErrorMsg(null); }}
+            className={`pb-3 text-xs font-display font-bold flex items-center space-x-2 transition-colors border-b-2 ${
+              activeTab === 'pdf'
+                ? 'border-mint-500 text-forest-900 font-bold'
+                : 'border-transparent text-forest-500 hover:text-forest-900'
+            }`}
+          >
+            <Upload className="w-4 h-4" />
+            <span>Upload PDF Document</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => { setActiveTab('image'); setExtractedText(null); setOcrStatus(null); setErrorMsg(null); }}
-          className={`pb-3 text-xs font-display font-bold flex items-center space-x-2 transition-colors border-b-2 ${
-            activeTab === 'image'
-              ? 'border-mint-500 text-forest-900 font-bold'
-              : 'border-transparent text-forest-500 hover:text-forest-900'
-          }`}
-        >
-          <ImageIcon className="w-4 h-4" />
-          <span>Upload Image (OCR)</span>
-        </button>
+        {hasOcrPdf && (
+          <button
+            type="button"
+            onClick={() => { setActiveTab('image'); setExtractedText(null); setOcrStatus(null); setErrorMsg(null); }}
+            className={`pb-3 text-xs font-display font-bold flex items-center space-x-2 transition-colors border-b-2 ${
+              activeTab === 'image'
+                ? 'border-mint-500 text-forest-900 font-bold'
+                : 'border-transparent text-forest-500 hover:text-forest-900'
+            }`}
+          >
+            <ImageIcon className="w-4 h-4" />
+            <span>Upload Image (OCR)</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => { setActiveTab('audio'); setExtractedText(null); setTranscriptSegments([]); setOcrStatus(null); setErrorMsg(null); }}
-          className={`pb-3 text-xs font-display font-bold flex items-center space-x-2 transition-colors border-b-2 ${
-            activeTab === 'audio'
-              ? 'border-mint-500 text-forest-900 font-bold'
-              : 'border-transparent text-forest-500 hover:text-forest-900'
-          }`}
-        >
-          <Mic className="w-4 h-4" />
-          <span>Upload Audio</span>
-        </button>
+        {hasMultimodalAv && (
+          <button
+            type="button"
+            onClick={() => { setActiveTab('audio'); setExtractedText(null); setTranscriptSegments([]); setOcrStatus(null); setErrorMsg(null); }}
+            className={`pb-3 text-xs font-display font-bold flex items-center space-x-2 transition-colors border-b-2 ${
+              activeTab === 'audio'
+                ? 'border-mint-500 text-forest-900 font-bold'
+                : 'border-transparent text-forest-500 hover:text-forest-900'
+            }`}
+          >
+            <Mic className="w-4 h-4" />
+            <span>Upload Audio</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => { setActiveTab('video'); setExtractedText(null); setTranscriptSegments([]); setOcrStatus(null); setErrorMsg(null); }}
-          className={`pb-3 text-xs font-display font-bold flex items-center space-x-2 transition-colors border-b-2 ${
-            activeTab === 'video'
-              ? 'border-mint-500 text-forest-900 font-bold'
-              : 'border-transparent text-forest-500 hover:text-forest-900'
-          }`}
-        >
-          <Video className="w-4 h-4" />
-          <span>Upload Video</span>
-        </button>
+        {hasMultimodalAv && (
+          <button
+            type="button"
+            onClick={() => { setActiveTab('video'); setExtractedText(null); setTranscriptSegments([]); setOcrStatus(null); setErrorMsg(null); }}
+            className={`pb-3 text-xs font-display font-bold flex items-center space-x-2 transition-colors border-b-2 ${
+              activeTab === 'video'
+                ? 'border-mint-500 text-forest-900 font-bold'
+                : 'border-transparent text-forest-500 hover:text-forest-900'
+            }`}
+          >
+            <Video className="w-4 h-4" />
+            <span>Upload Video</span>
+          </button>
+        )}
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -476,7 +511,53 @@ export const SubmissionPortal: React.FC<SubmissionPortalProps> = ({
           </div>
         )}
 
-        <div className="flex justify-end pt-2">
+        {/* Formative Self-Check Readiness Panel */}
+        {selfCheckResult && (
+          <div className="bg-forest-50/70 border border-forest-200 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                <Sparkles className="w-4 h-4 text-emerald-600" />
+                <span className="text-xs font-display font-bold text-forest-900">
+                  Self-Check Readiness: {selfCheckResult.readiness_percentage}%
+                </span>
+              </div>
+              <span className="text-[11px] text-forest-600">{selfCheckResult.summary}</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {(selfCheckResult.concepts || []).map((c: any, idx: number) => {
+                const badgeClass =
+                  c.readiness === 'COVERED'
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                    : c.readiness === 'PARTIAL'
+                    ? 'bg-amber-100 text-amber-800 border-amber-200'
+                    : 'bg-rose-100 text-rose-800 border-rose-200';
+                return (
+                  <div key={c.criterion_id || idx} className="bg-white rounded-xl p-3 border border-forest-100 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-forest-900 truncate">{c.concept}</span>
+                      <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold flex-shrink-0 ${badgeClass}`}>
+                        {c.readiness}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-forest-600">{c.hint}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap justify-end gap-3 pt-2">
+          <button
+            type="button"
+            onClick={handleSelfCheck}
+            disabled={isSelfChecking || isEvaluating}
+            className="px-5 py-3 rounded-xl bg-white border border-forest-200 hover:bg-forest-50 text-forest-900 font-display font-semibold text-xs shadow-sm flex items-center space-x-2 transition-all disabled:opacity-50"
+          >
+            <Sparkles className={`w-4 h-4 text-emerald-600 ${isSelfChecking ? 'animate-spin' : ''}`} />
+            <span>{isSelfChecking ? 'Checking...' : 'Self-Check Before Submit'}</span>
+          </button>
+
           <button
             type="submit"
             disabled={isEvaluating}
