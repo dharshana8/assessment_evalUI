@@ -8,6 +8,26 @@ Base = declarative_base()
 def generate_uuid():
     return str(uuid.uuid4())
 
+# ---------------------------------------------------------------------------
+# Question type constants
+# Stored as plain VARCHAR strings so no Enum migration is ever needed.
+# DESCRIPTIVE  – existing PS6 NLP engine (semantic + NLI + lexical). DEFAULT.
+# MATHEMATICAL – symbolic / numerical evaluation (Phase 3, not yet active).
+# WORKFLOW     – step-sequence evaluation (Phase 4, not yet active).
+# STRUCTURED   – table / IO / diagram evaluation (Phase 5, not yet active).
+# ---------------------------------------------------------------------------
+QUESTION_TYPE_DESCRIPTIVE  = "DESCRIPTIVE"
+QUESTION_TYPE_MATHEMATICAL = "MATHEMATICAL"
+QUESTION_TYPE_WORKFLOW     = "WORKFLOW"
+QUESTION_TYPE_STRUCTURED   = "STRUCTURED"
+VALID_QUESTION_TYPES = {
+    QUESTION_TYPE_DESCRIPTIVE,
+    QUESTION_TYPE_MATHEMATICAL,
+    QUESTION_TYPE_WORKFLOW,
+    QUESTION_TYPE_STRUCTURED,
+}
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -39,6 +59,9 @@ class RubricCriterion(Base):
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
     assignment_id = Column(String(36), ForeignKey("assignments.id"), nullable=False)
+    # question_id links this criterion to its AssessmentQuestion for per-question routing.
+    # NULL for legacy criteria created before Phase 3; those fall back to assignment-level routing.
+    question_id = Column(String(36), ForeignKey("assessment_questions.id"), nullable=True)
     description = Column(Text, nullable=False)
     max_marks = Column(Float, nullable=False)
     keywords = Column(Text, nullable=True)  # Comma-separated or JSON list
@@ -53,9 +76,12 @@ class Submission(Base):
     id = Column(String(36), primary_key=True, default=generate_uuid)
     assignment_id = Column(String(36), ForeignKey("assignments.id"), nullable=False)
     student_id = Column(String(36), ForeignKey("users.id"), nullable=True)
-    input_type = Column(String(20), nullable=False)  # TEXT or PDF
+    input_type = Column(String(20), nullable=False)  # TEXT, PDF, SCANNED_PDF, HANDWRITTEN_IMAGE, AUDIO, VIDEO
     original_filename = Column(String(255), nullable=True)
     content = Column(Text, nullable=False)
+    # ocr_confidence: NULL for plain TEXT submissions; 0-100 for OCR/audio/video.
+    # Used by evaluator_router to flag low-confidence extractions for human review.
+    ocr_confidence = Column(Float, nullable=True)
     submitted_at = Column(DateTime, default=datetime.utcnow)
 
     assignment = relationship("Assignment", back_populates="submissions")
@@ -102,6 +128,9 @@ class CriterionEvaluation(Base):
     evidence_text = Column(Text, nullable=True)
     keyword_stuffing_detected = Column(Boolean, default=False)
     feedback = Column(Text, nullable=False)
+    # evaluator_type records which engine produced this result.
+    # NULL / "DESCRIPTIVE" = existing PS6 engine (backward-compatible).
+    evaluator_type = Column(String(30), nullable=True, default="DESCRIPTIVE")
 
     evaluation = relationship("Evaluation", back_populates="criterion_evaluations")
     rubric_criterion = relationship("RubricCriterion", back_populates="criterion_evaluations")
@@ -160,6 +189,9 @@ class AssessmentQuestion(Base):
     reference_answer = Column(Text, nullable=False)
     max_marks = Column(Float, nullable=False)
     topic = Column(String(150), nullable=True)
+    # question_type drives evaluator routing for this question.
+    # Default DESCRIPTIVE preserves all existing PS6 behaviour for every existing record.
+    question_type = Column(String(30), nullable=False, default=QUESTION_TYPE_DESCRIPTIVE)
     verification_status = Column(String(30), nullable=False, default="UNVERIFIED")
     review_status = Column(String(30), nullable=False, default="PENDING")
     approved_by = Column(String(36), ForeignKey("users.id"), nullable=True)

@@ -38,6 +38,9 @@ class CriterionEvaluationResponse(BaseModel):
     feedback: str
     override_score: Optional[float] = None
     override_reason: Optional[str] = None
+    # Phase 2: records which evaluator engine produced this result.
+    # None / "DESCRIPTIVE" both mean the existing PS6 engine.
+    evaluator_type: Optional[str] = None
 
 class ReliabilitySchema(BaseModel):
     score: float = 1.0

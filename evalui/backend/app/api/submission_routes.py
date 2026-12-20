@@ -36,7 +36,8 @@ def submit_text(
         student_id=current_user.id if current_user.role == "STUDENT" else (payload.student_id or "STUDENT_001"),
         input_type="TEXT",
         original_filename=None,
-        content=payload.content.strip()
+        content=payload.content.strip(),
+        ocr_confidence=None,  # Plain text — no OCR involved
     )
     db.add(submission)
     db.commit()
@@ -83,7 +84,8 @@ async def submit_pdf(
         student_id=current_user.id if current_user.role == "STUDENT" else student_id,
         input_type=ocr_res["input_type"],
         original_filename=file.filename,
-        content=ocr_res["text"]
+        content=ocr_res["text"],
+        ocr_confidence=ocr_res.get("confidence"),
     )
     db.add(submission)
     db.commit()
@@ -150,7 +152,8 @@ async def submit_image(
         student_id=current_user.id if current_user.role == "STUDENT" else student_id,
         input_type=input_type,
         original_filename=file.filename,
-        content=ocr_res["text"]
+        content=ocr_res["text"],
+        ocr_confidence=ocr_res.get("confidence"),
     )
     db.add(submission)
     db.commit()
@@ -211,7 +214,8 @@ async def submit_audio(
         student_id=current_user.id if current_user.role == "STUDENT" else student_id,
         input_type="AUDIO",
         original_filename=file.filename,
-        content=res["text"]
+        content=res["text"],
+        ocr_confidence=res.get("confidence"),
     )
     db.add(submission)
     db.commit()
@@ -274,7 +278,8 @@ async def submit_video(
         student_id=current_user.id if current_user.role == "STUDENT" else student_id,
         input_type="VIDEO",
         original_filename=file.filename,
-        content=res["text"]
+        content=res["text"],
+        ocr_confidence=res.get("confidence"),
     )
     db.add(submission)
     db.commit()
@@ -356,4 +361,3 @@ def list_submissions(
     if student_id and current_user.role != "STUDENT":
         query = query.filter(Submission.student_id == student_id)
     return query.order_by(Submission.submitted_at.desc()).all()
-

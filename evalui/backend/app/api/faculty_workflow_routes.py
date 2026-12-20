@@ -17,6 +17,8 @@ from app.models.db_models import (
     RubricCriterion,
     User,
     VerificationHistory,
+    QUESTION_TYPE_DESCRIPTIVE,
+    VALID_QUESTION_TYPES,
 )
 from app.services.ps2_verification_service import PS2VerificationService
 from app.services.rag_service import RAGService
@@ -39,6 +41,9 @@ class QuestionCreateInput(BaseModel):
     reference_answer: str = Field(..., min_length=1)
     max_marks: float = Field(..., gt=0)
     topic: Optional[str] = None
+    # question_type controls evaluator routing. Defaults to DESCRIPTIVE so all
+    # existing assessments continue to use the PS6 engine unchanged.
+    question_type: Optional[str] = Field(default=QUESTION_TYPE_DESCRIPTIVE)
     rubric_criteria: Optional[List[RubricCriterionInput]] = None
 
 
@@ -147,12 +152,17 @@ def create_faculty_assessment(
 
     created_questions = []
     for idx, q in enumerate(payload.questions):
+        # Validate and normalise question_type; unknown values fall back to DESCRIPTIVE.
+        raw_qt = (q.question_type or QUESTION_TYPE_DESCRIPTIVE).strip().upper()
+        resolved_qt = raw_qt if raw_qt in VALID_QUESTION_TYPES else QUESTION_TYPE_DESCRIPTIVE
+
         aq = AssessmentQuestion(
             assignment_id=assignment.id,
             question_text=q.question_text.strip(),
             reference_answer=q.reference_answer.strip(),
             max_marks=q.max_marks,
             topic=q.topic.strip() if q.topic else None,
+            question_type=resolved_qt,
             verification_status="UNVERIFIED",
             review_status="PENDING",
         )
@@ -163,6 +173,7 @@ def create_faculty_assessment(
             for r_idx, r_item in enumerate(q.rubric_criteria):
                 rc = RubricCriterion(
                     assignment_id=assignment.id,
+                    question_id=aq.id,
                     description=r_item.description.strip(),
                     max_marks=r_item.max_marks,
                     keywords=json.dumps(r_item.keywords or []),
@@ -172,6 +183,7 @@ def create_faculty_assessment(
         else:
             rc = RubricCriterion(
                 assignment_id=assignment.id,
+                question_id=aq.id,
                 description=q.question_text.strip(),
                 max_marks=q.max_marks,
                 keywords=json.dumps([]),
@@ -185,6 +197,7 @@ def create_faculty_assessment(
                 "reference_answer": aq.reference_answer,
                 "max_marks": aq.max_marks,
                 "topic": aq.topic,
+                "question_type": aq.question_type,
                 "verification_status": aq.verification_status,
                 "review_status": aq.review_status,
             }
@@ -229,6 +242,7 @@ def list_faculty_assessments(
                         "reference_answer": q.reference_answer,
                         "max_marks": q.max_marks,
                         "topic": q.topic,
+                        "question_type": getattr(q, "question_type", QUESTION_TYPE_DESCRIPTIVE),
                         "verification_status": q.verification_status,
                         "review_status": q.review_status,
                         "approved_by": q.approved_by,

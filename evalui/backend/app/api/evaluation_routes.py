@@ -8,12 +8,13 @@ from app.models.db_models import AssessmentQuestion, Submission, Assignment, Eva
 from app.schemas.evaluation import EvaluationResponse, SourceProvenance, OverrideCreate, CriterionEvaluationResponse, ReliabilitySchema, DuplicateSchema, ConfidenceSchema, InternalEvaluationResult, build_internal_evaluation_result
 from app.core.model_manager import model_manager
 from app.core.security import get_current_user, require_roles
-from app.services.evaluation_engine import EvaluationEngine
+from app.services.evaluator_router import EvaluatorRouter
 from app.services.duplicate_engine import DuplicateEngine
 from app.services.confidence_engine import ConfidenceEngine
 from app.services.report_service import ReportService
 from app.services.text_processor import TextProcessor
 from app.services.feedback_engine import FeedbackEngine
+from app.models.db_models import QUESTION_TYPE_DESCRIPTIVE
 
 router = APIRouter(prefix="/evaluations", tags=["Evaluations"], dependencies=[Depends(get_current_user)])
 
@@ -29,7 +30,7 @@ def trigger_evaluation(
 ):
     if not model_manager.is_ready():
         raise HTTPException(
-            status_code=503, 
+            status_code=503,
             detail="AI evaluation engine is still warming up. Please wait a moment."
         )
 
@@ -58,7 +59,7 @@ def trigger_evaluation(
     if existing_evals:
         db.flush()
 
-    # Format criteria for evaluation engine
+    # Format criteria for evaluation engine.
     # Faculty workflow creates questions and criteria in the same order.
     # Keep private answer keys out of student-facing criterion descriptions.
     questions = (db.query(AssessmentQuestion)
@@ -66,6 +67,7 @@ def trigger_evaluation(
                  .order_by(AssessmentQuestion.created_at, AssessmentQuestion.id).all())
     if questions and any(q.review_status != "APPROVED" for q in questions):
         raise HTTPException(status_code=400, detail="Faculty reference answer is pending approval.")
+
     rubric_list = []
     for c in sorted(assignment.rubric_criteria, key=lambda x: x.order):
         try:
@@ -79,6 +81,46 @@ def trigger_evaluation(
             "max_marks": c.max_marks,
             "keywords": kws
         })
+
+    # Determine question_type for routing.
+    # Phase 3: build a per-criterion question type map so mixed-type assignments
+    # route each criterion to the correct evaluator independently.
+    # Also build per-question reference answer and approval state maps.
+    question_type = QUESTION_TYPE_DESCRIPTIVE  # fallback for legacy assignments
+    criteria_question_map: dict = {}
+    question_reference_answers: dict = {}
+    question_approval_states: dict = {}
+
+    if questions:
+        # Build a map from question_id → AssessmentQuestion for fast lookup
+        q_by_id = {q.id: q for q in questions}
+
+        # Map each rubric criterion to its question's type
+        for c in assignment.rubric_criteria:
+            q_id = getattr(c, "question_id", None)
+            if q_id and q_id in q_by_id:
+                qt = getattr(q_by_id[q_id], "question_type", None) or QUESTION_TYPE_DESCRIPTIVE
+            else:
+                # Legacy criterion with no question_id: use first question's type
+                qt = getattr(questions[0], "question_type", None) or QUESTION_TYPE_DESCRIPTIVE
+            criteria_question_map[c.id] = qt
+
+        # Build per-question reference answer and approval state maps
+        for q in questions:
+            qt = getattr(q, "question_type", QUESTION_TYPE_DESCRIPTIVE) or QUESTION_TYPE_DESCRIPTIVE
+            question_reference_answers[qt] = q.reference_answer
+            question_approval_states[qt] = (q.review_status == "APPROVED")
+
+        # Single question_type for uniform routing (used when map is homogeneous)
+        qt0 = getattr(questions[0], "question_type", None)
+        if qt0:
+            question_type = qt0
+
+        # If all criteria map to the same type, clear the map to use uniform routing
+        # (avoids unnecessary overhead for single-type assignments)
+        unique_types = set(criteria_question_map.values())
+        if len(unique_types) <= 1:
+            criteria_question_map = {}
 
     # Duplicate detection: check against prior submissions for this assignment (excluding current)
     prior_submissions = db.query(Submission).filter(
@@ -94,9 +136,14 @@ def trigger_evaluation(
         domain_keywords=domain_keywords
     )
 
-    # Run AI evaluation engine
-    evaluation_engine = EvaluationEngine()
-    eval_result = evaluation_engine.evaluate_submission(
+    # Route to the correct evaluator via EvaluatorRouter.
+    # DESCRIPTIVE → EvaluationEngine.evaluate_submission() called unchanged.
+    # MATHEMATICAL → MathematicalEvaluator (Phase 3, active).
+    # All other types → NOT_IMPLEMENTED result.
+    # Mixed-type assignments: each criterion routed independently.
+    ev_router = EvaluatorRouter()
+    eval_result = ev_router.route(
+        question_type=question_type,
         student_text=submission.content,
         rubric_criteria=rubric_list,
         question=assignment.question,
@@ -104,6 +151,10 @@ def trigger_evaluation(
         duplicate_score=dup_result["duplicate_score"],
         duplicate_type=dup_result["duplicate_type"],
         reference_approved=bool(questions),
+        ocr_confidence=submission.ocr_confidence,
+        criteria_question_map=criteria_question_map if criteria_question_map else None,
+        question_reference_answers=question_reference_answers if question_reference_answers else None,
+        question_approval_states=question_approval_states if question_approval_states else None,
     )
 
     rel_info = eval_result.get("reliability", {})
@@ -111,12 +162,19 @@ def trigger_evaluation(
     rel_status = rel_info.get("status", "RELIABLE")
     rel_issues = json.dumps(rel_info.get("issues", []))
 
-    conf_info = eval_result.get("confidence", ConfidenceEngine().compute(
-        evaluated_criteria=eval_result.get("criteria", []),
-        reliability_score=rel_score,
-        duplicate_score=dup_result["duplicate_score"],
-        duplicate_type=dup_result["duplicate_type"]
-    ))
+    # Confidence: use the value from the router if already computed (mixed-type
+    # assignments compute confidence only from DESCRIPTIVE criteria to avoid skew).
+    # For uniform DESCRIPTIVE assignments, fall back to ConfidenceEngine.
+    router_conf = eval_result.get("confidence")
+    if router_conf and router_conf.get("confidence_level") not in (None, ""):
+        conf_info = router_conf
+    else:
+        conf_info = ConfidenceEngine().compute(
+            evaluated_criteria=eval_result.get("criteria", []),
+            reliability_score=rel_score,
+            duplicate_score=dup_result["duplicate_score"],
+            duplicate_type=dup_result["duplicate_type"]
+        )
 
     # Persist in DB
     db_eval = Evaluation(
@@ -157,7 +215,8 @@ def trigger_evaluation(
             evidence_sentence_id=ev_sent_id,
             evidence_text=ev_text,
             keyword_stuffing_detected=c_res["keyword_stuffing_detected"],
-            feedback=c_res["feedback"]
+            feedback=c_res["feedback"],
+            evaluator_type=c_res.get("evaluator_type", QUESTION_TYPE_DESCRIPTIVE),
         )
         db.add(db_c_eval)
 
@@ -355,7 +414,8 @@ def get_evaluation(
             keyword_stuffing_detected=c_eval.keyword_stuffing_detected,
             feedback=c_eval.feedback or fb_data["feedback"],
             override_score=override_val,
-            override_reason=override_reason
+            override_reason=override_reason,
+            evaluator_type=getattr(c_eval, "evaluator_type", None),
         ))
 
     pct = round((final_total_score / db_eval.max_score * 100.0), 2) if db_eval.max_score > 0 else 0.0
@@ -404,8 +464,16 @@ def get_evaluation(
                           .filter(AssessmentQuestion.assignment_id == assignment.id)
                           .order_by(AssessmentQuestion.created_at, AssessmentQuestion.id).all())
     if current_user.role != "STUDENT":
+        q_by_id = {q.id: q for q in verified_questions}
         for criterion in assignment.rubric_criteria:
-            question = verified_questions[criterion.order] if criterion.order is not None and 0 <= criterion.order < len(verified_questions) else None
+            # Prefer question_id link; fall back to order-based index for legacy criteria
+            q_id = getattr(criterion, "question_id", None)
+            if q_id and q_id in q_by_id:
+                question = q_by_id[q_id]
+            elif criterion.order is not None and 0 <= criterion.order < len(verified_questions):
+                question = verified_questions[criterion.order]
+            else:
+                question = None
             if question is None:
                 continue
             report = json.loads(question.latest_verification_json) if question.latest_verification_json else {}
@@ -483,17 +551,15 @@ def get_pdf_report(
 ):
     eval_resp = get_evaluation(evaluation_id, db, current_user)
     eval_dict = eval_resp.model_dump()
-    
+
     pdf_bytes = ReportService.generate_evaluation_pdf(eval_dict)
-    
+
     filename = f"evalui_report_{evaluation_id[:8]}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={filename}"}
     )
-
-from typing import Optional
 
 @router.get("", response_model=List[EvaluationResponse])
 def list_evaluations(
@@ -541,4 +607,3 @@ def list_evaluations(
         except Exception:
             pass
     return results
-

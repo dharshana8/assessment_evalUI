@@ -37,8 +37,10 @@ else:
 
     def init_db():
         Base.metadata.create_all(bind=engine)
-        # Safe additive migration for existing users table
+        # Safe additive migrations — each wrapped in its own try/except so a
+        # column that already exists (duplicate column error) is silently skipped.
         with engine.connect() as conn:
+            # --- pre-existing migrations (must remain) ---
             try:
                 conn.execute(text("ALTER TABLE users ADD COLUMN hashed_password VARCHAR(255)"))
                 conn.commit()
@@ -46,6 +48,48 @@ else:
                 pass
             try:
                 conn.execute(text("ALTER TABLE assignments ADD COLUMN is_published BOOLEAN DEFAULT 1"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # --- Phase 2 migrations ---
+
+            # Persist OCR/audio/video extraction confidence on the submission so
+            # the evaluator router can flag low-confidence extractions for human review.
+            try:
+                conn.execute(text("ALTER TABLE submissions ADD COLUMN ocr_confidence FLOAT"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # Record which evaluator engine produced each criterion result.
+            # NULL and 'DESCRIPTIVE' are both treated as the existing PS6 engine.
+            try:
+                conn.execute(text(
+                    "ALTER TABLE criterion_evaluations ADD COLUMN evaluator_type VARCHAR(30) DEFAULT 'DESCRIPTIVE'"
+                ))
+                conn.commit()
+            except Exception:
+                pass
+
+            # question_type on AssessmentQuestion drives evaluator routing.
+            # DEFAULT 'DESCRIPTIVE' ensures every existing row continues to use PS6.
+            try:
+                conn.execute(text(
+                    "ALTER TABLE assessment_questions ADD COLUMN question_type VARCHAR(30) DEFAULT 'DESCRIPTIVE'"
+                ))
+                conn.commit()
+            except Exception:
+                pass
+
+            # --- Phase 3 migrations ---
+
+            # question_id on RubricCriterion links each criterion to its AssessmentQuestion.
+            # NULL for legacy criteria; those fall back to assignment-level question_type.
+            try:
+                conn.execute(text(
+                    "ALTER TABLE rubric_criteria ADD COLUMN question_id VARCHAR(36)"
+                ))
                 conn.commit()
             except Exception:
                 pass
